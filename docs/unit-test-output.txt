@@ -1,0 +1,44 @@
+
+> interntrack-server@0.1.0 test
+> node --test tests/validation.test.js
+
+TAP version 13
+# Subtest: accept valid fields, trim and ignore extra fields
+ok 1 - accept valid fields, trim and ignore extra fields
+  ---
+  duration_ms: 6.478522
+  type: 'test'
+  ...
+# Subtest: reject blank, missing, wrong-type and oversized fields
+ok 2 - reject blank, missing, wrong-type and oversized fields
+  ---
+  duration_ms: 0.629995
+  type: 'test'
+  ...
+# Subtest: reject invalid status
+ok 3 - reject invalid status
+  ---
+  duration_ms: 14.108744
+  type: 'test'
+  ...
+# Subtest: validate real calendar dates including leap days
+ok 4 - validate real calendar dates including leap days
+  ---
+  duration_ms: 0.432174
+  type: 'test'
+  ...
+# Subtest: reject non-object payloads and missing fields
+ok 5 - reject non-object payloads and missing fields
+  ---
+  duration_ms: 0.650195
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 519.783213

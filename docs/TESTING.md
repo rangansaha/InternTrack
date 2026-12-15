@@ -1,0 +1,94 @@
+# Test plan and results
+
+## Executed in scaffold environment (initial baseline)
+
+- Node v22.16.0; npm 10.9.2.
+- `cd server; npm test`: **5 passed, 0 failed** (validation tests; no npm dependencies required).
+- `node --check` passed on server app, entrypoint, validation, model, route, two test files and client JS API wrapper and Vite config. JSX was not checked by this command.
+- npm registry probe failed with DNS error `EAI_AGAIN`; dependencies were not installed. MongoDB executable unavailable in this environment. Frontend build, browser workflow and live API/persistence checks therefore remain **Not run**. Code0 was not installed or used here.
+
+## Milestone 1 verification (2026-12-16, local Windows 11)
+
+- Environment: Windows 11, Node `v26.12.1`, npm `11.19.1`, MongoDB Community Server `9.0` (`MongoDB` service Running on `127.0.0.1:27017`).
+- `cd server; npm.cmd test`: **5 passed, 0 failed** (`tests/validation.test.js`).
+- `cd server; npm.cmd run test:api`: **7 passed, 0 failed** (`tests/api.test.js` against real local MongoDB using isolated `interntrack_test_...` database; verified empty GET, POST 201 + DB write, GET after POST, invalid payload 400s without writes, malformed JSON 400 / wrong content type 415 / unknown route 404, and persistence across HTTP listener close + Mongoose disconnect/reconnect).
+- `cd client; npm.cmd run build`: **Succeeded** (`vite v7.3.8`, 30 modules, `dist/` output in 863ms).
+- Live Vite proxy (`http://127.0.0.1:5173`) + Express (`http://127.0.0.1:5000`) + MongoDB persistence check:
+  - `GET /` returned `200 OK` HTML; `GET /api/applications` returned `200 OK` (`[]`).
+  - `POST /api/applications` with fictional record created `_id: 6b21a1fcd90c8ce8838ec0a5` (`201 Created`).
+  - Whitespace `company` `POST` returned `400 Bad Request` (`Enter 1–100 characters.`).
+  - Direct Mongoose query matched `_id: 6b21a1fcd90c8ce8838ec0a5`, and a separate fresh Express listener read the same `_id` from MongoDB. Test record deleted afterward (`count = 0`).
+- Browser automation check: **Blocked** (Chrome DevTools remote debugging not active — `DevToolsActivePort` ENOENT). Interactive browser click-through (`W01`–`W12` below) remains **Not run** until checked manually in Chrome or with remote debugging enabled. Code0 remains **Not run**.
+
+## Milestone 2 & 3 verification (2026-12-16, local Windows 11)
+
+Note on verification scope: Automated unit, API, React DOM (`happy-dom`), and Vite build checks below were executed by the coding agent (Antigravity) against isolated/test databases and local dev servers. Interactive Chrome click-through (`W01`–`W12` and M2/M3 visual checks) remains pending personal manual testing in Chrome.
+
+- **Server validation unit tests (`cd server; npm.cmd test`):** **13 passed, 0 failed** (`tests/validation.test.js`, `139.5ms`; covers create, partial updates, non-string/whitespace/case enum checks, calendar dates, `normalizeText`, `assessmentDueDate` optional/clearable rules, and `JSON.parse` `__proto__`/inherited-property safety).
+- **Server real MongoDB API tests (`cd server; npm.cmd run test:api`):** **14 passed, 0 failed** (`tests/api.test.js`, `1460.7ms`; uses isolated `interntrack_test_...` database and verifies `GET` + `?status=` filter, `POST` `201`/`400`/`409`/`413`/`415`, `PATCH` `200`/`400`/`404`/`409`/`415`, `DELETE` `200`/`400`/`404`, concurrent duplicate `POST` race `201`+`409`, safe legacy duplicate preservation without deletion, `assessmentDueDate` create/clear persistence, reconnect persistence, and safe `503` handling on `MongoNotConnectedError` + `MongooseServerSelectionError` check).
+- **Client API, reminder & React workflow tests (`cd client; npm.cmd test`):** **7 passed, 0 failed** (`tests/api.test.js`, `tests/reminders.test.js`, `tests/workflow.test.js`, `2274.7ms`; verifies fetch wrapper, local calendar-date reminder math, and React UI workflows for create, validation error retention, duplicate `409` error handling, status filtering, edit + cancel edit, clearing assessment deadline, and `<dialog>` delete confirmation).
+- **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 31 modules, `824ms`).
+- **Live Vite proxy + Express + MongoDB M3 check:** `POST` with `assessmentDueDate` returned `201`, normalized duplicate `POST` returned `409`, and test record was deleted afterward.
+
+## Automated API tests (pending local execution)
+
+Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.
+
+## Manual workflow tests
+
+Use only fictional company names. Begin with an empty development database if available, or note the baseline count. Do not delete existing data just to prepare a test.
+
+| ID | Steps | Expected | Actual | Status |
+|---|---|---|---|---|
+| W01 | Open app; both servers running | List loads; empty state if empty DB | Pending | Not run |
+| W02 | Enter Nova Lantern Labs (fictional), Backend Intern, Applied, 2026-12-16; save | Success and matching row; form clears | Pending | Not run |
+| W03 | Add Orbit Pebble Studio (fictional), React Intern, Interview, 2026-12-15 | Second row appears newest by creation | Pending | Not run |
+| W04 | Reload page | Both rows persist | Pending | Not run |
+| W05 | Stop Node with Ctrl+C, restart `npm.cmd run dev`, reload | Same records and IDs persist | Pending | Not run |
+| W06 | Submit empty form | Browser prevents required fields | Pending | Not run |
+| W07 | Submit spaces for company with valid remaining fields | Server returns 400 and field message; no insert | Pending | Not run |
+| W08 | Stop backend, click Refresh; then restart and retry | Visible error, then list recovers | Pending | Not run |
+| W09 | Stop backend after list loaded, try valid save | Error displayed; form retains entered data | Pending | Not run |
+| W10 | Resize browser to mobile width | Form and list stack; table scrolls inside panel | Pending | Not run |
+| W11 | POST invalid status and impossible date using API | 400 JSON errors; no insert | Pending | Not run |
+| W12 | Optionally restart local MongoDB service and backend, refresh | Records persist across database service restart | Pending | Not run |
+
+## PowerShell API smoke test
+
+With backend running, open a third terminal:
+
+```powershell
+$base = 'http://127.0.0.1:5000/api/applications'
+Invoke-RestMethod -Uri $base
+$payload = @{ company = 'Orbit Pebble Studio (fictional)'; role = 'React Intern'; status = 'Interview'; appliedDate = '2026-12-16' } | ConvertTo-Json
+$created = Invoke-RestMethod -Uri $base -Method Post -ContentType 'application/json' -Body $payload
+$created
+$created._id
+Invoke-RestMethod -Uri $base
+```
+
+Record the created ID. Stop and restart the backend in its own terminal (not the terminal with `$created`), then run:
+
+```powershell
+$found = @(Invoke-RestMethod -Uri $base) | Where-Object { $_._id -eq $created._id }
+if ($found) { 'PASS: same ID persisted' } else { throw 'FAIL: record missing' }
+```
+
+Check invalid requests with `curl.exe` or PowerShell:
+
+```powershell
+$bad = @{ company = ' '; role = 'React Intern'; status = 'Unknown'; appliedDate = '2026-02-30' } | ConvertTo-Json
+try { Invoke-RestMethod -Uri $base -Method Post -ContentType 'application/json' -Body $bad } catch { $_.Exception.Response.StatusCode; $_.ErrorDetails.Message }
+```
+
+Expected 400 (BadRequest) with error fields, no new document. Confirm with a fresh GET. Record actual response.
+
+## Evidence template
+
+- Date/time, OS, Node/npm, MongoDB version (if known), commit hash:
+- Command or workflow:
+- Expected:
+- Actual:
+- Result (Pass/Fail/Blocked/Not run):
+- Evidence path or sanitized terminal excerpt:
+- Fix and retest, if any:
