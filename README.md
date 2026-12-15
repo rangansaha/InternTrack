@@ -123,29 +123,32 @@ npm.cmd test
 npm.cmd run build
 ```
 
-See [docs/TESTING.md](docs/TESTING.md) for verified test outputs and manual workflow checks, and [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for architecture notes.
+See [docs/TESTING.md](docs/TESTING.md) for verified test outputs, [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md) for manual Chrome verification & screenshot instructions, [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) for architecture notes, and [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) for interview Q&A and the 3-minute demo script.
 
 ## Screenshots / demo
 
-Pending real UI capture after manual Chrome walkthrough. Save sanitized screenshots under `docs/screenshots/` using fictional data only.
+Pending personal Chrome capture. Follow the screenshot instructions in [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md) and save sanitized screenshots (fictional data only) under `docs/screenshots/`.
 
 ## AI development experience — Code0
 
-Mandatory extension: `frigga.code0` (VS Code `1.151.0`, Code0 `2.3.2`). Three genuine activities completed so far (`C01`–`C03`):
+Mandatory extension: `frigga.code0` (VS Code `1.151.0`, Code0 `2.3.2`). All four genuine Code0 activities (`C01`–`C04`) are complete and verified:
 
 - **C01 (Completed):** Reviewed `server/validation.js` & `server/tests/validation.test.js`. Accepted adapted edge-case unit tests; rejected flawed `__proto__`/`constructor` assertions and unnecessary enum/year changes.
 - **C02 (Completed):** Reviewed routes, Mongoose model, and error handling. Refuted contradictory `POST {}` / unchanged-`PATCH` claims, discovered and fixed a real `MongoNotConnectedError` -> `503` gap in `server/app.js`, and added `413` + DB unavailability integration tests.
 - **C03 (Completed):** Reviewed `client/src/App.jsx`, `api.js`, and `Dashboard.jsx`. Fixed mutation-success vs refresh-failure masking + stale dashboard banner + `Retry refresh`, added `AbortController` + request sequence guards, and added HTTP `204` handling (classified as latent against `200 JSON` backend).
-- **C04:** Pending. See [docs/CODE0_LOG.md](docs/CODE0_LOG.md) for full records.
+- **C04 (Completed):** Independently refuted 3 context-blind/inverted security & duplicate claims against `middleware/auth.js`, `routes/auth.js`, `api.js`, and `Application.js`, and added explicit CSRF/cookie/cross-status `409` verification tests.
+
+See [docs/CODE0_LOG.md](docs/CODE0_LOG.md) for complete records and reflection.
 
 ## Known limitations
 
+- **`npm audit` server advisory:** `client` has 0 vulnerabilities; `server` reports 2 critical advisories on `mongodb` driver (`GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`) via `mongoose@8.24.15`. Resolving requires a breaking major upgrade to `mongoose@9.13.6`, deferred beyond assessment freeze (local development uses direct `mongodb://127.0.0.1:27017` without SRV or OIDC).
 - Rate limiting is in-memory per Node process (resets on restart; suitable for single-instance local use, not distributed production clusters).
 - No email verification, password reset flow, pagination, or server-side token revocation list on logout (JWT remains stateless until expiry, though cleared from the client's `HttpOnly` cookie on logout).
 - Reminders are in-app indicators computed against local calendar dates (`YYYY-MM-DD`); no email, push, or background OS notifications.
 - `STATUSES` is defined in `server/validation.js`, `client/src/App.jsx`, and `client/src/dashboard.js`.
-- Interactive browser walkthrough (`W01`–`W12` + M5 auth flows) and real screenshots remain pending personal Chrome execution.
+- Interactive Chrome walkthrough (`docs/MANUAL_TEST_CHECKLIST.md`) and real screenshots remain pending personal execution.
 
 ## Before making a public repository
 
-Verify `.env` and credentials are ignored (`git status --ignored`), review documentation and screenshots for personal data, complete `C04` + Code0 reflection, and publish/submit the repository yourself.
+Verify `.env` and credentials are ignored (`git status --ignored`), complete the manual Chrome walkthrough and capture sanitized screenshots under `docs/screenshots/`, review all docs, and publish/submit the repository yourself.

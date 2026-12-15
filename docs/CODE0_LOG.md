@@ -30,7 +30,7 @@ The prompts below are proposed activities, NOT completed usage. Review suggestio
 | C01 | Review `server/validation.js`: find a missing boundary case, explain why and propose one test before changing the code. | Read the function, add the test yourself or review the diff, run `npm.cmd test` before and after. | Completed (2026-12-16): added 4 adapted edge-case tests; rejected flawed `__proto__`/`constructor` assertion and unnecessary enum/year changes. `11/11` pass. |
 | C02 | Trace POST `/api/applications` through route, validation, model and DB; identify one failure path and propose an improvement. | Follow source files manually, run API tests, inspect invalid response and stored record. | Completed (2026-12-16): refuted contradictory `POST {}` and unchanged-`PATCH` claims; caught & fixed real `MongoNotConnectedError` -> `503` gap; added `413` and DB unavailability tests. |
 | C03 | Review `client/src/App.jsx` and `api.js` for save failure, loading and stale-list behavior. Suggest a focused fix or a missing workflow test. | Stop/restart backend, check error and recovery in browser; review actual diff; run client build. | Completed (2026-12-16): confirmed reload-failure masking, load() race condition, and latent 204 empty-body issue; fixed all three with retry-refresh, stale dashboard labeling, AbortController/sequence guard, and 204 support. `16/16` client tests pass. |
-| C04 | Review the persistence test in `server/tests/api.test.js`. Explain what it proves and what it does not; propose a safe additional test. | Check isolated database name and cleanup, run real API test; verify same ID after actual backend restart. | Pending |
+| C04 | Review the persistence test in `server/tests/api.test.js`. Explain what it proves and what it does not; propose a safe additional test. | Check isolated database name and cleanup, run real API test; verify same ID after actual backend restart. | Completed (2026-12-16): reviewed Code0 C04 security/duplicate claims against full codebase; refuted all 3 flawed recommendations and added explicit CSRF/cookie/cross-status `409` verification tests (`13/13` API tests pass). |
 
 ## Completed activities
 
@@ -129,7 +129,33 @@ The prompts below are proposed activities, NOT completed usage. Review suggestio
   - **Adapted:** Cleared form/edit state after a confirmed backend write rather than keeping form data on refresh failure, preventing accidental duplicate submissions on retry.
 - Final outcome and remaining issue: All 3 C03 findings resolved with automated regression tests; manual Chrome browser walkthrough remains pending personal execution.
 - Evidence file (optional screenshot, sanitized diff or terminal log): `client/src/api.js`, `client/src/App.jsx`, `client/src/Dashboard.jsx`, `client/tests/api.test.js`, `client/tests/workflow.test.js`.
-- Commit hash (if committed): Working tree changes verified after M4 commit `fbf7eb8`.
+- Commit hash (if committed): `18208ea`.
+
+### Activity C04
+- Timestamp and Code0 version: 2026-12-16 ~03:55 IST (`frigga.code0` `2.3.2` in VS Code `1.151.0`).
+- Goal and files inspected: Independently verify Code0's C04 security and duplicate-detection review against `server/middleware/auth.js`, `server/routes/auth.js`, `server/routes/applications.js`, `server/models/Application.js`, `client/src/api.js`, and `server/tests/api.test.js`.
+- Exact prompt entered: Code0 C04 security & duplicate-detection review in VS Code (run personally by Rangan Saha; Code0 reviewed `server/routes/applications.js` without inspecting `middleware/auth.js`, `routes/auth.js`, or `client/src/api.js`).
+- Actual suggestion (short sanitized excerpt or summary):
+  1. Claimed `requireCsrf` might fail if it checked a custom header not sent by standard HTML `<form>` submissions, suggesting hidden `<input name="_csrf">` fields.
+  2. Claimed JWT cookies lacked `HttpOnly`, `Secure`, and `SameSite=Strict` flags (not visible in the single inspected route file).
+  3. Claimed `findDuplicateApplication` omitting `status` lets the same user create two identical `(company, role, appliedDate)` records with different statuses (`"Applied"` vs `"Rejected"`), suggesting adding `status` to the uniqueness check/index.
+- What I independently checked and why (distinguishing personal vs automated verification):
+  - **Personal verification (Rangan Saha):** Executed Code0 C04 in VS Code `1.151.0`.
+  - **Automated verification (Antigravity):**
+    - **Finding 1 (CSRF):** Inspected `server/middleware/auth.js` (`requireCsrf`) and `client/src/api.js` (`requestUrl`). InternTrack is a React SPA using `fetch`, NOT native HTML `<form method="POST">` submissions. A custom `X-CSRF-Token` header matching the `interntrack_csrf` cookie via `timingSafeEqual` cannot be forged by cross-site HTML forms. Switching to hidden `<input name="_csrf">` fields was unnecessary and rejected.
+    - **Finding 2 (JWT cookies):** Inspected `setAuthCookies`, `isSecureCookie`, and `clearAuthCookies` in `server/middleware/auth.js`. `HttpOnly`, `SameSite=Lax`, `Path=/`, and `Max-Age=604800` (7 days) are already set, `Secure` is enforced when `NODE_ENV=production` (unless `COOKIE_SECURE=false`), and logout clears both cookies. Kept `SameSite=Lax` (rather than `Strict`) so top-level navigation preserves sessions while blocking cross-site mutations alongside CSRF checks.
+    - **Finding 3 (Duplicate logic error):** Code0's reasoning was inverted. Because `status` is **excluded** from `{ userId, companyNormalized, roleNormalized, appliedDate }`, submitting `"Applied"` and then `"Rejected"` for the same user, company, role, and date already collides on the same key and returns **`409 Conflict`**. Adding `status` to the unique index would have *introduced* the duplicate bug Code0 warned against.
+- Actual command/test result:
+  - Added explicit regression tests in `server/tests/api.test.js` for: mismatched `X-CSRF-Token` (`403`) on `PATCH`/`DELETE`, `Set-Cookie` attributes (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=604800`, and `Secure` in `NODE_ENV=production`), cross-status `409` duplicate rejection (`"Applied"` vs `"Rejected"`), same-record status editing (`200`), and cross-user independence.
+  - `cd server; npm.cmd test` -> **15 passed, 0 failed**.
+  - `cd server; npm.cmd run test:api` -> **13 passed, 0 failed**.
+  - `cd client; npm.cmd test` -> **18 passed, 0 failed**; `cd client; npm.cmd run build` -> **Succeeded** (`876ms`).
+- Changes accepted / rejected and reasoning:
+  - **Rejected all 3 Code0 change recommendations** (kept custom-header double-submit CSRF, kept `SameSite=Lax` + production `Secure` cookie flags, and preserved status-free per-user unique index).
+  - **Accepted verification discipline:** Added explicit automated tests for every claim to prove the behavior empirically.
+- Final outcome and remaining issue: All C01–C04 Code0 activities complete and verified. Manual Chrome walkthrough and screenshots remain pending personal execution.
+- Evidence file (optional screenshot, sanitized diff or terminal log): `server/middleware/auth.js`, `server/routes/applications.js`, `server/tests/api.test.js`.
+- Commit hash (if committed): Recorded in M6 local checkpoint.
 
 ## Complete this record for each task
 
@@ -147,6 +173,13 @@ Copy this section 3–5 times and fill in after actual Code0 use. A verified dec
 - Evidence file (optional screenshot, sanitized diff or terminal log):
 - Commit hash (if committed):
 
-## Reflection (complete after usage)
+## Reflection (completed after C01–C04)
 
-Explain what Code0 helped with, at least one thing you checked without relying on its answer, any incorrect/unsupported suggestion (only if actually encountered), and how the final implementation improved. Add a short truthful summary to README. No invented evidence.
+Code0 (`frigga.code0` `2.3.2`) was genuinely useful for surfacing edge-case checklists and catching real client-side resilience gaps during **C03** (reload failures masked as plain success, stale cached dashboard counts, overlapping `load()` request races, and latent HTTP `204` empty-body handling). However, independent verification against the actual source code and Node/JavaScript behavior was essential across every activity:
+
+- **C01:** Caught that Code0's suggested `__proto__` and `constructor` assertions (`=== undefined`) fail on normal JS objects because those properties are inherited from `Object.prototype`, and rejected unnecessary changes to strict enum/date rules while keeping adapted boundary tests.
+- **C02:** Disproved Code0's contradictory claim that `POST {}` returned `201` (it already returned `400`) and rejected breaking idempotent `PATCH` saves, while independently discovering a real `MongoNotConnectedError` -> `500` gap when Mongoose is disconnected with `bufferCommands: false` and fixing it to `503`.
+- **C03:** Confirmed all three React/fetch defects, verified the backend `DELETE` `200 JSON` contract, and adapted the fix so a confirmed mutation clears the form and exposes a `Retry refresh` action instead of risking duplicate submissions.
+- **C04:** Caught three context-blind / logically inverted suggestions (HTML `<form>` hidden CSRF fields on a React `fetch` SPA, unverified cookie complaints, and an inverted duplicate-index suggestion that would have weakened duplicate prevention), rejecting all three while adding automated tests proving the actual security and uniqueness guarantees.
+
+Overall, treating AI output as an untrusted review to verify against running code, tests, and specifications substantially improved both code reliability and my independent understanding of the codebase.

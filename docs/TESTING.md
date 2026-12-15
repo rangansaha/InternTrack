@@ -58,6 +58,21 @@ Note on verification scope: Automated tests, build, and live `/api/auth/me` chec
 - **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 35 modules, `867ms`).
 - **Live dev server auth probe (`GET http://127.0.0.1:5173/api/auth/me`):** Returned `401` confirming running backend serves M5 auth routes.
 
+## Milestone 6 final audit & C04 verification (2026-12-16, local Windows 11)
+
+Note on verification scope: Automated tests, coverage audit, `npm audit`, and production build below were executed by the coding agent (Antigravity). Interactive Chrome visual walkthrough (`docs/MANUAL_TEST_CHECKLIST.md`) and screenshots remain pending personal execution.
+
+- **M4/C03 vs M5 test coverage audit:** Compared `git show 18208ea:server/tests/api.test.js` against M5 `api.test.js`; restored explicit assertions for repeat applications on different `appliedDate`s (`201`), `PATCH` identity collisions (`409`), `PATCH` invalid/empty/415/400/404 cases, `DELETE` invalid/missing IDs (`400`/`404`), and owned preserved-duplicate status updates + automatic backfill.
+- **C04 verification tests added (`server/tests/api.test.js`):** Verified mismatched `X-CSRF-Token` (`403`) on `PATCH` and `DELETE`, `Set-Cookie` attributes (`HttpOnly`, `SameSite=Lax`, `Path=/`, `Max-Age=604800`, and `Secure` under `NODE_ENV=production`), and cross-status duplicate rejection (`"Applied"` + `"Rejected"` on same user/company/role/date -> `409`).
+- **Server validation unit tests (`cd server; npm.cmd test`):** **15 passed, 0 failed** (`131.4ms`).
+- **Server real MongoDB API tests (`cd server; npm.cmd run test:api`):** **13 passed, 0 failed** (`2375.2ms`).
+- **Client unit & React workflow tests (`cd client; npm.cmd test`):** **18 passed, 0 failed** (`2483.1ms`).
+- **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 35 modules, `876ms`).
+- **`npm audit` check (without forced breaking upgrades):**
+  - `client`: **0 vulnerabilities** (`info: 0, low: 0, moderate: 0, high: 0, critical: 0`).
+  - `server`: **2 critical advisories** on transitive `mongodb` driver (`GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`) via `mongoose@8.24.15`. `npm audit fix --force` recommends breaking major upgrade to `mongoose@9.13.6`, intentionally not forced during M6 freeze and documented in `README.md` (local dev uses `mongodb://127.0.0.1:27017` without SRV or OIDC).
+- **Manual walkthrough:** See [manual test checklist](MANUAL_TEST_CHECKLIST.md) for Chrome click-through and screenshot capture steps.
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.

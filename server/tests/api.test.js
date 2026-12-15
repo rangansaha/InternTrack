@@ -222,9 +222,33 @@ test('real MongoDB auth and user-isolated API workflow', async t => {
     });
     assert.equal(loginRes.status, 200);
     assert.equal((await loginRes.json()).user._id, userA._id);
+    const loginAuthCookie = loginRes.headers.getSetCookie().find(c => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+    assert.match(loginAuthCookie, /HttpOnly/i);
+    assert.match(loginAuthCookie, /SameSite=Lax/i);
+    assert.match(loginAuthCookie, /Path=\//i);
+    assert.match(loginAuthCookie, /Max-Age=604800/i);
+
+    // Verify Secure cookie attribute is enforced in production when COOKIE_SECURE is unset
+    const prevEnv = process.env.NODE_ENV;
+    const prevSecure = process.env.COOKIE_SECURE;
+    process.env.NODE_ENV = 'production';
+    delete process.env.COOKIE_SECURE;
+    try {
+      const prodLogin = await fetch(`${authBase}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'alice.test@example.com', password: 'StrongPassword123!' })
+      });
+      assert.equal(prodLogin.status, 200);
+      const prodCookie = prodLogin.headers.getSetCookie().find(c => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+      assert.match(prodCookie, /;\s*Secure/i);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      if (prevSecure !== undefined) process.env.COOKIE_SECURE = prevSecure;
+    }
   });
 
-  await t.test('CSRF protection rejects cookie-authenticated mutations without matching X-CSRF-Token', async () => {
+  await t.test('CSRF protection rejects missing and mismatched X-CSRF-Token on POST, PATCH, and DELETE', async () => {
     const noCsrfPost = await userAClient.call('/api/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -232,6 +256,19 @@ test('real MongoDB auth and user-isolated API workflow', async t => {
     }, { includeCsrf: false });
     assert.equal(noCsrfPost.status, 403);
     assert.match((await noCsrfPost.json()).message, /CSRF/i);
+
+    const wrongCsrfPatch = await userAClient.call(`/api/applications/${new mongoose.Types.ObjectId().toString()}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'wrong-csrf-token' },
+      body: JSON.stringify({ status: 'Interview' })
+    }, { includeCsrf: false });
+    assert.equal(wrongCsrfPatch.status, 403);
+
+    const wrongCsrfDelete = await userAClient.call(`/api/applications/${new mongoose.Types.ObjectId().toString()}`, {
+      method: 'DELETE',
+      headers: { 'X-CSRF-Token': 'wrong-csrf-token' }
+    }, { includeCsrf: false });
+    assert.equal(wrongCsrfDelete.status, 403);
   });
 
   await t.test('auth endpoints enforce rate limiting with 429', async () => {
@@ -323,18 +360,44 @@ test('real MongoDB auth and user-isolated API workflow', async t => {
   });
 
   await t.test('per-user duplicate detection, concurrent requests, and cross-user isolation', async () => {
-    // Same user duplicate -> 409
+    // Same user duplicate with different status on same date -> 409 (status is intentionally excluded from uniqueness)
     const dupA = await userAClient.call('/api/applications', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         company: '  nova   LANTERN labs (fictional) ',
         role: ' backend   intern ',
-        status: 'Interview',
+        status: 'Rejected',
         appliedDate: sample.appliedDate
       })
     });
     assert.equal(dupA.status, 409);
+
+    // Same user, same company+role on a DIFFERENT appliedDate -> 201 allowed
+    const diffDateRes = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sample, appliedDate: '2026-12-10' })
+    });
+    assert.equal(diffDateRes.status, 201);
+    const diffDateDoc = await diffDateRes.json();
+
+    // Editing second record to collide with first record's appliedDate -> 409
+    const conflictPatch = await userAClient.call(`/api/applications/${diffDateDoc._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appliedDate: sample.appliedDate })
+    });
+    assert.equal(conflictPatch.status, 409);
+
+    // Editing own record's status (and unchanged fields) -> 200 allowed
+    const selfStatusPatch = await userAClient.call(`/api/applications/${diffDateDoc._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ company: sample.company, role: sample.role, status: 'Interview' })
+    });
+    assert.equal(selfStatusPatch.status, 200);
+    await userAClient.call(`/api/applications/${diffDateDoc._id}`, { method: 'DELETE' });
 
     // Concurrent duplicate POSTs for same user -> [201, 409]
     const [r1, r2] = await Promise.all([
@@ -433,9 +496,81 @@ test('real MongoDB auth and user-isolated API workflow', async t => {
 
     // Cleanup legacy test docs
     await Application.deleteMany({ appliedDate: '2026-12-01' });
+
+    // Owned duplicate pair (simulated pre-unique-index): status edit succeeds (200) and backfill runs when partner removed
+    const ownerObjId = new mongoose.Types.ObjectId(userA._id);
+    await Application.collection.insertMany([
+      { userId: ownerObjId, company: 'Cedars Tech (fictional)', role: 'ML Intern', status: 'Applied', appliedDate: '2026-12-02' },
+      { userId: ownerObjId, company: '  cedars tech (fictional) ', role: 'ml intern', status: 'Assessment', appliedDate: '2026-12-02' }
+    ]);
+    const ownedMig = await ensureApplicationIndexes();
+    assert.equal(ownedMig.duplicateConflicts.length, 1);
+    const ownedPair = await Application.find({ appliedDate: '2026-12-02' }).sort({ _id: 1 }).lean();
+    const unindexedOwned = ownedPair.find(d => !d.companyNormalized);
+    const indexedOwned = ownedPair.find(d => d.companyNormalized);
+    assert.ok(unindexedOwned && indexedOwned);
+
+    const statusOnlyPatch = await userAClient.call(`/api/applications/${unindexedOwned._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Interview' })
+    });
+    assert.equal(statusOnlyPatch.status, 200);
+
+    await userAClient.call(`/api/applications/${indexedOwned._id}`, { method: 'DELETE' });
+    const backfillPatch = await userAClient.call(`/api/applications/${unindexedOwned._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Offer' })
+    });
+    assert.equal(backfillPatch.status, 200);
+    assert.equal((await Application.findById(unindexedOwned._id).lean()).companyNormalized, 'cedars tech (fictional)');
+    await Application.deleteMany({ appliedDate: '2026-12-02' });
   });
 
-  await t.test('PATCH, DELETE, status filter, and reconnect persistence work per user', async () => {
+  await t.test('PATCH, DELETE, status filter, validation errors, and reconnect persistence work per user', async () => {
+    const badPatch = await userAClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ appliedDate: '2026-02-30' })
+    });
+    assert.equal(badPatch.status, 400);
+
+    const emptyPatch = await userAClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(emptyPatch.status, 400);
+
+    const wrongPatchType = await userAClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      body: 'not json'
+    });
+    assert.equal(wrongPatchType.status, 415);
+
+    const invalidPatchId = await userAClient.call('/api/applications/not-an-id', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Applied' })
+    });
+    assert.equal(invalidPatchId.status, 400);
+
+    const missingPatchId = await userAClient.call(`/api/applications/${new mongoose.Types.ObjectId().toString()}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Applied' })
+    });
+    assert.equal(missingPatchId.status, 404);
+
+    const invalidDeleteId = await userAClient.call('/api/applications/not-an-id', { method: 'DELETE' });
+    assert.equal(invalidDeleteId.status, 400);
+
+    const missingDeleteId = await userAClient.call(`/api/applications/${new mongoose.Types.ObjectId().toString()}`, { method: 'DELETE' });
+    assert.equal(missingDeleteId.status, 404);
+
+    const badFilter = await userAClient.call('/api/applications?status=Unknown');
+    assert.equal(badFilter.status, 400);
     const patchRes = await userAClient.call(`/api/applications/${created._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
