@@ -5,6 +5,8 @@ import {
   listApplications,
   updateApplication
 } from './api.js';
+import { downloadApplicationsCsv } from './csv.js';
+import Dashboard from './Dashboard.jsx';
 import {
   getDeadlineReminder,
   getLocalTodayDate,
@@ -23,6 +25,7 @@ const emptyForm = {
 export default function App() {
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
+  const [allApplications, setAllApplications] = useState([]);
   const [applications, setApplications] = useState([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -42,7 +45,18 @@ export default function App() {
     setLoading(true);
     setListError('');
     try {
-      setApplications(await listApplications(activeStatus));
+      if (!activeStatus) {
+        const all = await listApplications();
+        setAllApplications(all);
+        setApplications(all);
+      } else {
+        const [all, filtered] = await Promise.all([
+          listApplications(),
+          listApplications(activeStatus)
+        ]);
+        setAllApplications(all);
+        setApplications(filtered);
+      }
     } catch (err) {
       setListError(err.message);
     } finally {
@@ -164,13 +178,21 @@ export default function App() {
     }
   }
 
+  function handleExportCsv() {
+    if (loading || listError || allApplications.length === 0) return;
+    const filename = downloadApplicationsCsv(allApplications);
+    setNotice(
+      `Exported ${allApplications.length} application${allApplications.length === 1 ? '' : 's'} to ${filename}.`
+    );
+  }
+
   const todayYmd = getLocalTodayDate();
-  const reminderSummary = summarizeReminders(applications, todayYmd);
+  const reminderSummary = summarizeReminders(allApplications, todayYmd);
 
   const listSummary = loading || listError
     ? 'Saved applications'
     : statusFilter
-      ? `${applications.length} matching "${statusFilter}" · newest first`
+      ? `${applications.length} matching "${statusFilter}" (${allApplications.length} total) · newest first`
       : `${applications.length} saved · newest first`;
 
   return (
@@ -181,8 +203,15 @@ export default function App() {
           <h1>InternTrack<span>.</span></h1>
           <p>One place for every internship application.</p>
         </div>
-        <div className="tag">Fictional data only · M3</div>
+        <div className="tag">Fictional data only · M4</div>
       </header>
+
+      <Dashboard
+        applications={allApplications}
+        loading={loading}
+        error={listError}
+        todayYmd={todayYmd}
+      />
 
       <div className="layout">
         <section className="panel" aria-labelledby="form-title">
@@ -327,6 +356,14 @@ export default function App() {
                   {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
+              <button
+                type="button"
+                className="secondary"
+                onClick={handleExportCsv}
+                disabled={loading || !!listError || allApplications.length === 0}
+              >
+                Export CSV
+              </button>
               <button
                 type="button"
                 className="secondary"
@@ -504,7 +541,7 @@ export default function App() {
         )}
       </dialog>
 
-      <footer>Milestone 03 · MERN · Local development demo</footer>
+      <footer>Milestone 04 · MERN · Local development demo</footer>
     </main>
   );
 }

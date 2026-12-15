@@ -188,12 +188,26 @@ test('real MongoDB API workflow', async t => {
     const migrationResult = await ensureApplicationIndexes();
     assert.equal(migrationResult.duplicateConflicts.length, 1);
 
-    const remaining = await Application.find({ appliedDate: '2026-12-01' }).lean();
+    const remaining = await Application.find({ appliedDate: '2026-12-01' }).sort({ _id: 1 }).lean();
     assert.equal(remaining.length, 2);
+
+    // Updating status/deadline on preserved legacy duplicates succeeds (200) without E11000.
+    const unindexedRow = remaining.find(doc => !doc.companyNormalized) || remaining[1];
+    const statusPatchRes = await patch(unindexedRow._id.toString(), { status: 'Interview' });
+    assert.equal(statusPatchRes.status, 200);
+    assert.equal((await statusPatchRes.json()).status, 'Interview');
 
     // Attempting to insert another duplicate is still blocked with 409
     const thirdRes = await post({ ...legacyA, status: 'Interview' });
     assert.equal(thirdRes.status, 409);
+
+    // Deleting the indexed partner allows the remaining record to backfill its index on next edit.
+    const indexedRow = remaining.find(doc => doc._id.toString() !== unindexedRow._id.toString());
+    await remove(indexedRow._id.toString());
+    const backfillPatchRes = await patch(unindexedRow._id.toString(), { status: 'Offer' });
+    assert.equal(backfillPatchRes.status, 200);
+    const backfilled = await Application.findById(unindexedRow._id).lean();
+    assert.equal(backfilled.companyNormalized, 'banyan cloud co (fictional)');
 
     await Application.deleteMany({ appliedDate: '2026-12-01' });
   });

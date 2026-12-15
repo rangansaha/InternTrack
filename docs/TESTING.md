@@ -30,6 +30,15 @@ Note on verification scope: Automated unit, API, React DOM (`happy-dom`), and Vi
 - **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 31 modules, `824ms`).
 - **Live Vite proxy + Express + MongoDB M3 check:** `POST` with `assessmentDueDate` returned `201`, normalized duplicate `POST` returned `409`, and test record was deleted afterward.
 
+## Milestone 4 verification (2026-12-16, local Windows 11)
+
+Note on verification scope: Automated tests and build below were executed by the coding agent (Antigravity). Interactive Chrome visual checks and screenshots remain pending personal execution.
+
+- **Server validation unit tests (`cd server; npm.cmd test`):** **13 passed, 0 failed** (`tests/validation.test.js`, `126.4ms`).
+- **Server real MongoDB API tests (`cd server; npm.cmd run test:api`):** **14 passed, 0 failed** (`tests/api.test.js`, `1478.1ms`; includes hardened legacy duplicate `PATCH` status edit `200`, legacy partner deletion + automatic index backfill, duplicate `409` checks, concurrency `201`+`409`, `413`, and `503` DB unavailability).
+- **Client unit & React workflow tests (`cd client; npm.cmd test`):** **13 passed, 0 failed** (`tests/api.test.js` 3, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 1; `2209.1ms`; verifies empty dashboard stats, offer rate, chronological activity chart transformation, UTF-8 BOM + RFC 4180 escaping + formula-injection protection, dashboard independence from table filter, and full-dataset CSV export).
+- **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 34 modules, `869ms`).
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.

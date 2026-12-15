@@ -209,6 +209,9 @@ test('frontend workflow: create, validate error, filter by status, edit, and del
     });
 
     assert.match(container.textContent, /No applications yet/);
+    const exportBtnInitial = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Export CSV');
+    assert.equal(exportBtnInitial.disabled, true);
+    assert.match(container.querySelector('.dashboard-panel').textContent, /0\.0%/);
 
     // 1. Server validation error retains entered values and renders field error
     await React.act(async () => {
@@ -261,13 +264,42 @@ test('frontend workflow: create, validate error, filter by status, edit, and del
     });
     assert.equal(container.querySelectorAll('tbody tr').length, 2);
 
-    // 3. Filter by status via API query and reset when empty
+    // 3. Filter by status via API query; Dashboard must keep reflecting ALL applications
     await React.act(async () => {
       setControlValue(container.querySelector('#status-filter'), 'Interview');
       await flush();
     });
     assert.equal(container.querySelectorAll('tbody tr').length, 1);
     assert.match(container.querySelector('tbody').textContent, /Orbit Pebble Studio \(fictional\)/);
+    const dashboardTextWhileFiltered = container.querySelector('.dashboard-panel').textContent;
+    assert.match(dashboardTextWhileFiltered, /across all 2 saved applications/);
+    assert.match(dashboardTextWhileFiltered, /Total2/);
+
+    // Verify Export CSV exports ALL 2 applications even while table filter is active
+    const origCreateObjectURL = globalThis.URL.createObjectURL;
+    const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+    let exportedBlob = null;
+    globalThis.URL.createObjectURL = blob => {
+      exportedBlob = blob;
+      return 'blob:test-csv';
+    };
+    globalThis.URL.revokeObjectURL = () => {};
+    try {
+      await React.act(async () => {
+        const exportBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Export CSV');
+        assert.equal(exportBtn.disabled, false);
+        exportBtn.click();
+        await flush();
+      });
+      assert.ok(exportedBlob);
+      const exportedText = await exportedBlob.text();
+      assert.match(exportedText, /Nova Lantern Labs \(fictional\)/);
+      assert.match(exportedText, /Orbit Pebble Studio \(fictional\)/);
+      assert.equal(exportedText.includes('app-1'), false);
+    } finally {
+      globalThis.URL.createObjectURL = origCreateObjectURL;
+      globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+    }
 
     await React.act(async () => {
       setControlValue(container.querySelector('#status-filter'), 'Offer');

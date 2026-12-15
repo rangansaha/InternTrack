@@ -4,29 +4,31 @@ A MERN application for students to manage internship applications, avoid duplica
 
 ## Features
 
-Implemented through Milestone 3:
+Implemented through Milestone 4:
 - **Create, edit, and delete applications:** Full CRUD with company, role, recruitment status (`Applied`, `Assessment`, `Interview`, `Offer`, `Rejected`), application date, and optional assessment deadline.
 - **Delete confirmation:** Native modal `<dialog>` confirmation with safe `Cancel` focus and `Esc` support.
 - **Status filtering:** Server-backed status filter (`GET /api/applications?status=...`) with contextual empty state.
-- **Duplicate detection:** Normalizes `company` and `role` (trimmed, collapsed spaces, case-insensitive) + `appliedDate` across `POST` and `PATCH`, backed by a MongoDB partial unique index for concurrency safety (`409 Conflict`) while preserving any pre-existing legacy duplicates safely without deletion. Repeat applications to the same company/role on *different* dates are allowed.
+- **Duplicate detection:** Normalizes `company` and `role` (trimmed, collapsed spaces, case-insensitive) + `appliedDate` across `POST` and `PATCH`, backed by a MongoDB partial unique index for concurrency safety (`409 Conflict`). Pre-existing legacy duplicates are preserved safely without deletion, cannot be duplicated further, and can still have their status or assessment deadline edited cleanly. **Intentional policy:** repeat applications to the same company and role on *different* `appliedDate`s are allowed (e.g., applying across separate hiring cycles).
 - **In-app assessment reminders:** Optional `assessmentDueDate` with server-side calendar-date validation, clear/edit support, and timezone-safe local calendar-date indicators (**Overdue**, **Due today**, **Upcoming**, or **Closed** for `Offer`/`Rejected`). Reminders are in-app indicators only, not background/email notifications.
+- **Dashboard & charts:** Displays total, per-status counts, upcoming and overdue assessment counts, offer rate (`Offers / Total applications × 100`), a Status Distribution chart, and a chronological Activity Over Time SVG chart. Dashboard metrics always reflect **all** saved applications regardless of the table's active status filter, and handle empty datasets without fabricated statistics.
+- **CSV export:** Exports **all** applications (`Company`, `Role`, `Status`, `Application Date`, `Assessment Deadline`) with UTF-8 BOM for Microsoft Excel compatibility, RFC 4180 quoting for commas/quotes/newlines, formula-injection neutralization (`=`, `+`, `-`, `@`, tab, CR), a date-stamped filename (`interntrack-applications-YYYY-MM-DD.csv`), and no database IDs or internal normalized fields.
 - **Validation & error handling:** Explicit field validation, `ObjectId` checks, `16kb` payload limit (`413`), malformed JSON (`400`), content-type enforcement (`415`), and DB outage handling (`503`) without leaking stack traces.
 
-Planned, not yet implemented: dashboard charts and CSV export (M4), optional authentication/per-user isolation (M5), and final screenshots/regression polish (M6).
+Planned, not yet implemented: optional authentication/per-user isolation (M5, if time permits) and final screenshots/regression polish (M6).
 
 ## Stack and architecture
 
-React 19 + Vite 7 (frontend), Node.js + Express 5 (HTTP API), MongoDB + Mongoose 8 (database). Native `fetch`; no state-management library. Plain JavaScript.
+React 19 + Vite 7 (frontend), Node.js + Express 5 (HTTP API), MongoDB + Mongoose 8 (database). Native `fetch`; lightweight custom SVG/CSS charts (chosen over Recharts to keep zero extra runtime dependencies and full React 19 compatibility); no state-management library. Plain JavaScript.
 
 ```text
-React form / reminders / table (client/src/App.jsx, client/src/reminders.js)
+React dashboard / form / reminders / table / CSV export (client/src/)
   -> fetch wrapper (client/src/api.js)
   -> Vite /api proxy (development and local preview)
   -> Express app / routes (server/app.js, server/routes/applications.js)
   -> explicit field validation & normalization (server/validation.js)
   -> Mongoose model & partial unique index (server/models/Application.js)
   -> MongoDB applications collection
-  <- JSON response; React reloads list from API after mutations
+  <- JSON response; React reloads all/filtered lists from API after mutations
 ```
 
 `server/index.js` loads environment settings, connects to MongoDB, ensures normalized indexes via `ensureApplicationIndexes()` without deleting legacy duplicates, and then starts the HTTP listener. Separating `server/app.js` from `server/index.js` allows integration tests to run against ephemeral ports. Calendar dates (`appliedDate`, `assessmentDueDate`) are stored as `YYYY-MM-DD` strings and compared against local calendar dates (`getLocalTodayDate`) to prevent UTC/timezone day shifts.
@@ -124,7 +126,7 @@ Mandatory extension: `frigga.code0` (VS Code `1.151.0`, Code0 `2.3.2`).
 
 ## Known limitations
 
-- Single-user local prototype without authentication, per-user isolation, rate limiting, pagination, dashboard charts, or CSV export (charts/CSV planned for M4; auth only if time remains in M5).
+- Single-user local prototype without authentication, per-user isolation, rate limiting, or pagination (auth planned for M5 only if time remains).
 - Reminders are in-app indicators computed against local calendar dates (`YYYY-MM-DD`); no email, push, or background OS notifications.
 - `STATUSES` is defined in both `server/validation.js` and `client/src/App.jsx`.
 - Interactive browser walkthrough (`W01`–`W12` in `docs/TESTING.md`) is pending personal Chrome testing (automated React workflow tests run in `happy-dom`).

@@ -102,19 +102,35 @@ router.patch('/:id', async (req, res) => {
   const companyNormalized = normalizeText(nextCompany);
   const roleNormalized = normalizeText(nextRole);
 
+  const prevCompanyNormalized = normalizeText(existing.company);
+  const prevRoleNormalized = normalizeText(existing.role);
+  const identityChanged = (
+    companyNormalized !== prevCompanyNormalized
+    || roleNormalized !== prevRoleNormalized
+    || nextAppliedDate !== existing.appliedDate
+  );
+
   const duplicate = await findDuplicateApplication({
     companyNormalized,
     roleNormalized,
     appliedDate: nextAppliedDate,
     excludeId: existing._id
   });
-  if (duplicate) {
+
+  if (identityChanged && duplicate) {
     return res.status(409).json({ message: DUPLICATE_MESSAGE });
+  }
+
+  // Only set normalized index fields if no preserved legacy duplicate holds that slot.
+  const updateFields = { ...data };
+  if (!duplicate) {
+    updateFields.companyNormalized = companyNormalized;
+    updateFields.roleNormalized = roleNormalized;
   }
 
   const application = await Application.findByIdAndUpdate(
     req.params.id,
-    { $set: { ...data, companyNormalized, roleNormalized } },
+    { $set: updateFields },
     { new: true, runValidators: true }
   );
   if (!application) {

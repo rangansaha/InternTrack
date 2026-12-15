@@ -95,6 +95,147 @@ h1 span {
   white-space: nowrap;
 }
 
+.dashboard-panel {
+  margin-bottom: 20px;
+}
+
+.dashboard-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.dashboard-heading .muted {
+  margin-bottom: 0;
+}
+
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.kpi-card {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 3px;
+  align-content: start;
+}
+
+.kpi-highlight {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.kpi-wide {
+  grid-column: span 2;
+}
+
+.kpi-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: #536176;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.kpi-value {
+  font-size: 1.45rem;
+  line-height: 1.15;
+  color: #1d2939;
+}
+
+.kpi-note {
+  font-size: 0.75rem;
+  color: #5c6a7b;
+}
+
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.chart-card {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #fcfdff;
+}
+
+.chart-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1e293b;
+  margin-bottom: 12px;
+}
+
+.chart-empty {
+  margin: 12px 0 4px;
+  color: #64748b;
+  font-size: 0.88rem;
+}
+
+.dist-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.dist-row {
+  display: grid;
+  gap: 4px;
+}
+
+.dist-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  color: #334155;
+  font-weight: 500;
+}
+
+.dist-track {
+  height: 8px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.dist-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #1d5db6;
+  min-width: 0;
+}
+
+.bar-applied { background: #2563eb; }
+.bar-assessment { background: #d97706; }
+.bar-interview { background: #7c3aed; }
+.bar-offer { background: #059669; }
+.bar-rejected { background: #64748b; }
+
+.svg-chart-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.activity-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  min-width: 260px;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(260px, 1fr) minmax(0, 1.8fr);
@@ -486,6 +627,14 @@ footer {
 
   .layout {
     grid-template-columns: 1fr;
+  }
+
+  .charts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .kpi-wide {
+    grid-column: span 1;
   }
 
   .panel {
