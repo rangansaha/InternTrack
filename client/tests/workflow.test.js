@@ -388,3 +388,260 @@ test('frontend workflow: create, validate error, filter by status, edit, and del
     globalThis.fetch = originalFetch;
   }
 });
+
+function createDeferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+test('mutation success followed by refresh failure distinguishes outcome, marks dashboard stale, and retries refresh only', async () => {
+  const rows = [
+    {
+      _id: 'app-existing',
+      company: 'Existing Co (fictional)',
+      role: 'QA Intern',
+      status: 'Applied',
+      appliedDate: '2026-12-10',
+      assessmentDueDate: null
+    }
+  ];
+  let failNextGet = false;
+  let postCount = 0;
+  let patchCount = 0;
+  let deleteCount = 0;
+  let getCount = 0;
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const method = options.method || 'GET';
+    if (method === 'GET') {
+      getCount += 1;
+      if (failNextGet) {
+        throw new TypeError('network down');
+      }
+      return new Response(JSON.stringify(rows), { status: 200 });
+    }
+    if (method === 'POST') {
+      postCount += 1;
+      const body = JSON.parse(options.body);
+      const created = { _id: 'app-new', ...body };
+      rows.unshift(created);
+      return new Response(JSON.stringify(created), { status: 201 });
+    }
+    if (method === 'PATCH') {
+      patchCount += 1;
+      const body = JSON.parse(options.body);
+      rows[0] = { ...rows[0], ...body };
+      return new Response(JSON.stringify(rows[0]), { status: 200 });
+    }
+    if (method === 'DELETE') {
+      deleteCount += 1;
+      const id = decodeURIComponent(new URL(url, 'http://127.0.0.1:5173').pathname.split('/').pop());
+      const idx = rows.findIndex(r => r._id === id);
+      if (idx !== -1) rows.splice(idx, 1);
+      return new Response(JSON.stringify({ message: 'Application deleted.', _id: id }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+  };
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root;
+
+  try {
+    await React.act(async () => {
+      root = createRoot(container);
+      root.render(React.createElement(App));
+      await flush();
+    });
+    assert.equal(container.querySelectorAll('tbody tr').length, 1);
+
+    // 1. Create succeeds, reload fails
+    failNextGet = true;
+    await React.act(async () => {
+      setControlValue(container.querySelector('#company'), 'Amber Leaf Studio (fictional)');
+      setControlValue(container.querySelector('#role'), 'Backend Intern');
+      setControlValue(container.querySelector('#appliedDate'), '2026-12-16');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.equal(postCount, 1);
+    assert.equal(container.textContent.includes('Application saved.'), false);
+    assert.match(container.textContent, /Application saved, but refreshing the list failed/);
+    assert.match(container.querySelector('.dashboard-panel').textContent, /Stale data/);
+    assert.match(container.querySelector('.dashboard-panel').textContent, /Cached snapshot \(1 saved\)/);
+
+    // Retry refresh recovers without repeating POST
+    failNextGet = false;
+    const getsBeforeRetry = getCount;
+    await React.act(async () => {
+      const retryBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Retry refresh');
+      retryBtn.click();
+      await flush();
+    });
+    assert.equal(postCount, 1);
+    assert.equal(getCount, getsBeforeRetry + 1);
+    assert.equal(container.querySelectorAll('tbody tr').length, 2);
+    assert.equal(container.querySelector('.stale-pill'), null);
+
+    // 2. Edit succeeds, reload fails
+    await React.act(async () => {
+      container.querySelector('button[aria-label="Edit Amber Leaf Studio (fictional) (Backend Intern)"]').click();
+    });
+    failNextGet = true;
+    await React.act(async () => {
+      setControlValue(container.querySelector('#status'), 'Interview');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.equal(patchCount, 1);
+    assert.equal(container.textContent.includes('Application updated.'), false);
+    assert.match(container.textContent, /Application updated, but refreshing the list failed/);
+
+    failNextGet = false;
+    await React.act(async () => {
+      const retryBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Retry refresh');
+      retryBtn.click();
+      await flush();
+    });
+    assert.equal(patchCount, 1);
+    assert.match(container.querySelector('tbody').textContent, /Interview/);
+
+    // 3. Delete succeeds, reload fails
+    await React.act(async () => {
+      container.querySelector('button[aria-label="Delete Amber Leaf Studio (fictional) (Backend Intern)"]').click();
+    });
+    failNextGet = true;
+    await React.act(async () => {
+      const dialog = container.querySelector('dialog');
+      Array.from(dialog.querySelectorAll('button')).find(b => b.textContent === 'Confirm delete').click();
+      await flush();
+    });
+    assert.equal(deleteCount, 1);
+    assert.equal(container.querySelector('dialog').hasAttribute('open'), false);
+    assert.equal(container.textContent.includes('Application deleted.'), false);
+    assert.match(container.textContent, /Application deleted, but refreshing the list failed/);
+
+    failNextGet = false;
+    await React.act(async () => {
+      const retryBtn = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Retry refresh');
+      retryBtn.click();
+      await flush();
+    });
+    assert.equal(deleteCount, 1);
+    assert.equal(container.querySelectorAll('tbody tr').length, 1);
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('overlapping load requests ignore stale results and keep loading true until newest request settles', async () => {
+  const allRows = [
+    { _id: '1', company: 'All Co (fictional)', role: 'Intern', status: 'Applied', appliedDate: '2026-12-16', assessmentDueDate: null }
+  ];
+  const offerRows = [
+    { _id: '2', company: 'Offer Co (fictional)', role: 'Intern', status: 'Offer', appliedDate: '2026-12-15', assessmentDueDate: null }
+  ];
+
+  const deferredQueue = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (url, options = {}) => {
+    const parsed = new URL(url, 'http://127.0.0.1:5173');
+    const status = parsed.searchParams.get('status') || '';
+    const d = createDeferred();
+    deferredQueue.push({ status, signal: options.signal, ...d });
+    return d.promise;
+  };
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root;
+
+  try {
+    // Initial load ('')
+    await React.act(async () => {
+      root = createRoot(container);
+      root.render(React.createElement(App));
+    });
+    assert.equal(deferredQueue.length, 1);
+    await React.act(async () => {
+      deferredQueue[0].resolve(new Response(JSON.stringify(allRows), { status: 200 }));
+      await flush();
+    });
+    assert.match(container.querySelector('tbody').textContent, /All Co/);
+
+    // Case A: Change filter to 'Offer' (starts 2 fetches: '' and 'Offer'), then quickly switch back to ''
+    await React.act(async () => {
+      setControlValue(container.querySelector('#status-filter'), 'Offer');
+    });
+    const offerBatch = deferredQueue.slice(1, 3);
+    assert.equal(offerBatch.length, 2);
+
+    await React.act(async () => {
+      setControlValue(container.querySelector('#status-filter'), '');
+    });
+    const newestAllReq = deferredQueue[3];
+    assert.equal(newestAllReq.status, '');
+    assert.equal(offerBatch[0].signal.aborted, true);
+    assert.equal(offerBatch[1].signal.aborted, true);
+
+    // Resolve older Offer requests first while newest '' is still pending: loading must stay true!
+    await React.act(async () => {
+      offerBatch[0].resolve(new Response(JSON.stringify(offerRows), { status: 200 }));
+      offerBatch[1].resolve(new Response(JSON.stringify(offerRows), { status: 200 }));
+      await flush();
+    });
+    assert.match(container.textContent, /Loading applications…/);
+
+    // Now resolve newest '' request -> shows All Co and finishes loading
+    await React.act(async () => {
+      newestAllReq.resolve(new Response(JSON.stringify(allRows), { status: 200 }));
+      await flush();
+    });
+    assert.equal(container.textContent.includes('Loading applications…'), false);
+    assert.match(container.querySelector('tbody').textContent, /All Co/);
+
+    // Case B: Trigger Refresh (''), then switch to 'Offer', and resolve newer 'Offer' BEFORE older Refresh
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Refresh').click();
+    });
+    const staleRefresh = deferredQueue[4];
+
+    await React.act(async () => {
+      setControlValue(container.querySelector('#status-filter'), 'Offer');
+    });
+    const newestOfferAll = deferredQueue[5];
+    const newestOfferFiltered = deferredQueue[6];
+
+    await React.act(async () => {
+      newestOfferAll.resolve(new Response(JSON.stringify([...allRows, ...offerRows]), { status: 200 }));
+      newestOfferFiltered.resolve(new Response(JSON.stringify(offerRows), { status: 200 }));
+      await flush();
+    });
+    assert.match(container.querySelector('tbody').textContent, /Offer Co/);
+
+    // Older refresh resolves last -> must NOT overwrite Offer Co!
+    await React.act(async () => {
+      staleRefresh.resolve(new Response(JSON.stringify(allRows), { status: 200 }));
+      await flush();
+    });
+    assert.equal(container.querySelector('#status-filter').value, 'Offer');
+    assert.equal(container.querySelectorAll('tbody tr').length, 1);
+    assert.match(container.querySelector('tbody').textContent, /Offer Co/);
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+  }
+});

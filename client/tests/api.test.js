@@ -83,3 +83,57 @@ test('api wrapper surfaces validation fields and friendly network error', async 
     );
   });
 });
+
+test('api wrapper handles HTTP 204 empty body without weakening 200/!ok validation and forwards AbortSignal', async () => {
+  await withMockFetch(async () => ({
+    ok: true,
+    status: 204,
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    }
+  }), async () => {
+    const res = await deleteApplication('abc123');
+    assert.equal(res, null);
+  });
+
+  await withMockFetch(async () => ({
+    ok: false,
+    status: 502,
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    }
+  }), async () => {
+    await assert.rejects(
+      () => deleteApplication('abc123'),
+      err => err.message === 'Request failed (502). Check the backend.'
+    );
+  });
+
+  await withMockFetch(async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('Unexpected end of JSON input');
+    }
+  }), async () => {
+    await assert.rejects(
+      () => listApplications(),
+      err => err.message === 'Unexpected API response.'
+    );
+  });
+
+  const controller = new AbortController();
+  let seenSignal;
+  await withMockFetch(async (_url, options) => {
+    seenSignal = options?.signal;
+    const abortErr = new Error('The operation was aborted.');
+    abortErr.name = 'AbortError';
+    throw abortErr;
+  }, async () => {
+    await assert.rejects(
+      () => listApplications('Interview', { signal: controller.signal }),
+      err => err.name === 'AbortError'
+    );
+    assert.equal(seenSignal, controller.signal);
+  });
+});

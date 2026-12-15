@@ -2,8 +2,17 @@ const endpoint = '/api/applications';
 
 async function request(path = '', options) {
   let response;
-  try { response = await fetch(`${endpoint}${path}`, options); }
-  catch { throw new Error('Cannot reach the API. Check that the backend is running.'); }
+  try {
+    response = await fetch(`${endpoint}${path}`, options);
+  } catch (err) {
+    if (err?.name === 'AbortError') throw err;
+    throw new Error('Cannot reach the API. Check that the backend is running.');
+  }
+
+  if (response.ok && (response.status === 204 || response.status === 205)) {
+    return null;
+  }
+
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(body?.message || `Request failed (${response.status}). Check the backend.`);
@@ -14,9 +23,9 @@ async function request(path = '', options) {
   return body;
 }
 
-export const listApplications = (status = '') => {
+export const listApplications = (status = '', options = {}) => {
   const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return request(query);
+  return request(query, options?.signal ? { signal: options.signal } : undefined);
 };
 
 export const createApplication = data => request('', {

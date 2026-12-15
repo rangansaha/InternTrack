@@ -34,39 +34,63 @@ export default function App() {
   const [pendingDelete, setPendingDelete] = useState(null);
   const [listError, setListError] = useState('');
   const [formError, setFormError] = useState('');
+  const [refreshWarning, setRefreshWarning] = useState('');
   const [fieldErrors, setFieldErrors] = useState({});
   const [deleteError, setDeleteError] = useState('');
   const [notice, setNotice] = useState('');
 
   const companyInputRef = useRef(null);
   const deleteDialogRef = useRef(null);
+  const loadSeqRef = useRef(0);
+  const abortControllerRef = useRef(null);
+  const statusFilterRef = useRef(statusFilter);
+  statusFilterRef.current = statusFilter;
 
-  async function load(activeStatus = statusFilter) {
+  async function load(activeStatus = statusFilterRef.current) {
+    const requestId = ++loadSeqRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     setLoading(true);
     setListError('');
     try {
       if (!activeStatus) {
-        const all = await listApplications();
+        const all = await listApplications('', { signal: controller.signal });
+        if (requestId !== loadSeqRef.current) return { ok: false, aborted: true };
         setAllApplications(all);
         setApplications(all);
       } else {
         const [all, filtered] = await Promise.all([
-          listApplications(),
-          listApplications(activeStatus)
+          listApplications('', { signal: controller.signal }),
+          listApplications(activeStatus, { signal: controller.signal })
         ]);
+        if (requestId !== loadSeqRef.current) return { ok: false, aborted: true };
         setAllApplications(all);
         setApplications(filtered);
       }
+      setRefreshWarning('');
+      return { ok: true, aborted: false };
     } catch (err) {
+      if (err?.name === 'AbortError' || requestId !== loadSeqRef.current) {
+        return { ok: false, aborted: true };
+      }
       setListError(err.message);
+      return { ok: false, aborted: false, error: err };
     } finally {
-      setLoading(false);
+      if (requestId === loadSeqRef.current) {
+        setLoading(false);
+      }
     }
   }
 
   useEffect(() => {
     void load(statusFilter);
   }, [statusFilter]);
+
+  useEffect(() => () => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   useEffect(() => {
     const dialog = deleteDialogRef.current;
@@ -118,7 +142,9 @@ export default function App() {
     setSaving(true);
     setNotice('');
     setFormError('');
+    setRefreshWarning('');
     setFieldErrors({});
+    const wasEditing = Boolean(editingId);
     try {
       const payload = {
         company: form.company,
@@ -131,16 +157,28 @@ export default function App() {
         await updateApplication(editingId, payload);
         setEditingId(null);
         setForm(emptyForm);
-        setNotice('Application updated.');
       } else {
         await createApplication(payload);
         setForm(emptyForm);
-        setNotice('Application saved.');
       }
-      await load(statusFilter); // Re-read the database through the API rather than fabricating local rows.
     } catch (err) {
       setFormError(err.message);
       setFieldErrors(err.fields || {});
+      setSaving(false);
+      return;
+    }
+
+    try {
+      const refresh = await load(statusFilterRef.current); // Re-read the database through the API rather than fabricating local rows.
+      if (refresh.ok || refresh.aborted) {
+        setNotice(wasEditing ? 'Application updated.' : 'Application saved.');
+      } else {
+        setRefreshWarning(
+          wasEditing
+            ? 'Application updated, but refreshing the list failed. Retry refresh instead of saving again.'
+            : 'Application saved, but refreshing the list failed. Retry refresh instead of adding again.'
+        );
+      }
     } finally {
       setSaving(false);
     }
@@ -149,6 +187,7 @@ export default function App() {
   function requestDelete(application) {
     setDeleteError('');
     setNotice('');
+    setRefreshWarning('');
     setPendingDelete(application);
   }
 
@@ -163,16 +202,29 @@ export default function App() {
     const targetId = pendingDelete._id;
     setDeleting(true);
     setDeleteError('');
+    setNotice('');
+    setRefreshWarning('');
     try {
       await deleteApplication(targetId);
       if (editingId === targetId) {
         cancelEdit();
       }
       setPendingDelete(null);
-      setNotice('Application deleted.');
-      await load(statusFilter);
     } catch (err) {
       setDeleteError(err.message);
+      setDeleting(false);
+      return;
+    }
+
+    try {
+      const refresh = await load(statusFilterRef.current);
+      if (refresh.ok || refresh.aborted) {
+        setNotice('Application deleted.');
+      } else {
+        setRefreshWarning(
+          'Application deleted, but refreshing the list failed. Retry refresh to sync the table.'
+        );
+      }
     } finally {
       setDeleting(false);
     }
@@ -211,6 +263,8 @@ export default function App() {
         loading={loading}
         error={listError}
         todayYmd={todayYmd}
+        onRetryRefresh={() => void load(statusFilterRef.current)}
+        busy={saving || deleting}
       />
 
       <div className="layout">
@@ -334,6 +388,19 @@ export default function App() {
             </fieldset>
           </form>
           {formError && <p className="error" role="alert">{formError}</p>}
+          {refreshWarning && (
+            <div className="stale-banner" role="alert">
+              <span>{refreshWarning}</span>
+              <button
+                type="button"
+                className="secondary button-sm"
+                onClick={() => void load(statusFilterRef.current)}
+                disabled={loading || saving || deleting}
+              >
+                Retry refresh
+              </button>
+            </div>
+          )}
           {notice && <p className="success" role="status">{notice}</p>}
         </section>
 
@@ -415,7 +482,17 @@ export default function App() {
           {loading ? (
             <p role="status">Loading applications…</p>
           ) : listError ? (
-            <p className="error" role="alert">{listError} Select Refresh to retry.</p>
+            <div className="stale-banner" role="alert">
+              <span>{listError}</span>
+              <button
+                type="button"
+                className="secondary button-sm"
+                onClick={() => void load(statusFilterRef.current)}
+                disabled={loading || saving || deleting}
+              >
+                Retry refresh
+              </button>
+            </div>
           ) : applications.length === 0 ? (
             <div className="empty">
               {statusFilter ? (
@@ -425,6 +502,7 @@ export default function App() {
                     type="button"
                     className="secondary"
                     onClick={() => setStatusFilter('')}
+                    disabled={loading || saving || deleting}
                   >
                     Show all statuses
                   </button>

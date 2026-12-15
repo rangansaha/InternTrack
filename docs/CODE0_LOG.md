@@ -29,7 +29,7 @@ The prompts below are proposed activities, NOT completed usage. Review suggestio
 |---|---|---|---|
 | C01 | Review `server/validation.js`: find a missing boundary case, explain why and propose one test before changing the code. | Read the function, add the test yourself or review the diff, run `npm.cmd test` before and after. | Completed (2026-12-16): added 4 adapted edge-case tests; rejected flawed `__proto__`/`constructor` assertion and unnecessary enum/year changes. `11/11` pass. |
 | C02 | Trace POST `/api/applications` through route, validation, model and DB; identify one failure path and propose an improvement. | Follow source files manually, run API tests, inspect invalid response and stored record. | Completed (2026-12-16): refuted contradictory `POST {}` and unchanged-`PATCH` claims; caught & fixed real `MongoNotConnectedError` -> `503` gap; added `413` and DB unavailability tests. |
-| C03 | Review `client/src/App.jsx` and `api.js` for save failure, loading and stale-list behavior. Suggest a focused fix or a missing workflow test. | Stop/restart backend, check error and recovery in browser; review actual diff; run client build. | Pending |
+| C03 | Review `client/src/App.jsx` and `api.js` for save failure, loading and stale-list behavior. Suggest a focused fix or a missing workflow test. | Stop/restart backend, check error and recovery in browser; review actual diff; run client build. | Completed (2026-12-16): confirmed reload-failure masking, load() race condition, and latent 204 empty-body issue; fixed all three with retry-refresh, stale dashboard labeling, AbortController/sequence guard, and 204 support. `16/16` client tests pass. |
 | C04 | Review the persistence test in `server/tests/api.test.js`. Explain what it proves and what it does not; propose a safe additional test. | Check isolated database name and cleanup, run real API test; verify same ID after actual backend restart. | Pending |
 
 ## Completed activities
@@ -103,6 +103,33 @@ The prompts below are proposed activities, NOT completed usage. Review suggestio
 - Final outcome and remaining issue: Error middleware now handles disconnected Mongoose (`MongoNotConnectedError`) cleanly with `503`, and integration test coverage includes oversized payloads and DB unavailability. Two to three Code0 activities remain (`C03`, `C04`).
 - Evidence file (optional screenshot, sanitized diff or terminal log): `server/app.js` (lines 10–37) and `server/tests/api.test.js`.
 - Commit hash (if committed): Recorded in Git checkpoint history.
+
+### Activity C03
+- Timestamp and Code0 version: 2026-12-16 ~03:33 IST (`frigga.code0` `2.3.2` in VS Code `1.151.0`).
+- Goal and files inspected: Review `client/src/App.jsx`, `client/src/api.js`, `client/src/Dashboard.jsx`, and `server/routes/applications.js` (`DELETE` contract) for save/reload failure handling, request race conditions, stale dashboard display, and empty-body response handling.
+- Exact prompt entered: Code0 C03 review of `client/src/App.jsx`, `client/src/api.js`, and `client/src/Dashboard.jsx` (run personally by Rangan Saha in VS Code).
+- Actual suggestion (short sanitized excerpt or summary):
+  1. `App.load` catches errors internally without rethrowing, while `submit()` and `confirmDelete()` clear state and set plain `"Application saved/updated/deleted."` before `await load(...)`, and `Dashboard.jsx` only displays an error when `applications.length === 0`—leaving cached stale KPIs displayed when a reload fails.
+  2. Overlapping `load()` calls have no request sequencing or `AbortController` (last-to-resolve wins, first finisher sets `loading = false`), and `Show all statuses` could race a post-mutation `load(statusFilter)` using an old closure filter.
+  3. `api.request` throws `'Unexpected API response.'` when `body === null` even on `response.ok` HTTP `204`, which would break a `204` `DELETE` response.
+- What I independently checked and why (distinguishing personal vs automated verification):
+  - **Personal verification (Rangan Saha):** Executed Code0 C03 review in VS Code `1.151.0`.
+  - **Automated verification (Antigravity):**
+    - Verified `server/routes/applications.js` `DELETE /:id` returns **`200 JSON`** (`{ message: 'Application deleted.', _id }`), classifying Finding 3 (`204` handling) as a **latent compatibility issue** rather than an existing bug against the backend.
+    - Verified Findings 1 and 2 directly in `client/src/App.jsx`, `client/src/api.js`, and `client/src/Dashboard.jsx`.
+    - **Design refinement on Finding 1:** Instead of retaining typed form values after a *successful* `POST`/`PATCH` (which could tempt duplicate re-submission), cleared `form`/`editingId` once the write succeeds, suppressed the unqualified success notice when `load()` fails, displayed a `refreshWarning` + Dashboard `"Stale data"` banner, and provided a **`Retry refresh`** button that retries only `GET` without repeating the mutation.
+- Actual command/test result:
+  - `cd server; npm.cmd test` -> **13 passed, 0 failed**.
+  - `cd server; npm.cmd run test:api` -> **14 passed, 0 failed**.
+  - `cd client; npm.cmd test` -> **16 passed, 0 failed** (added `api.test.js` `204`/`AbortSignal` test and `workflow.test.js` tests for create/edit/delete refresh failures + deferred-promise overlapping `load()` races).
+  - `cd client; npm.cmd run build` -> **Succeeded** (`vite v7.3.8`, 34 modules, `935ms`).
+- Changes accepted / rejected and reasoning:
+  - **Accepted:** Separated mutation outcome from refresh outcome with `Retry refresh`, added stale dashboard banner/pill in `Dashboard.jsx`, added `loadSeqRef` + `AbortController` + `statusFilterRef` in `App.jsx` + `AbortSignal`/`AbortError` pass-through in `api.js`, and disabled `Show all statuses` while busy.
+  - **Accepted (classified as latent compatibility):** Added `response.ok && (response.status === 204 || response.status === 205)` early `null` return in `api.js` while keeping strict `'Unexpected API response.'` rejection on non-JSON `200` responses.
+  - **Adapted:** Cleared form/edit state after a confirmed backend write rather than keeping form data on refresh failure, preventing accidental duplicate submissions on retry.
+- Final outcome and remaining issue: All 3 C03 findings resolved with automated regression tests; manual Chrome browser walkthrough remains pending personal execution.
+- Evidence file (optional screenshot, sanitized diff or terminal log): `client/src/api.js`, `client/src/App.jsx`, `client/src/Dashboard.jsx`, `client/tests/api.test.js`, `client/tests/workflow.test.js`.
+- Commit hash (if committed): Working tree changes verified after M4 commit `fbf7eb8`.
 
 ## Complete this record for each task
 

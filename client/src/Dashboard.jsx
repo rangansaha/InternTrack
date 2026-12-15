@@ -9,8 +9,16 @@ const STATUS_BAR_CLASSES = {
   Rejected: 'bar-rejected'
 };
 
-export default function Dashboard({ applications, loading, error, todayYmd }) {
+export default function Dashboard({
+  applications,
+  loading,
+  error,
+  todayYmd,
+  onRetryRefresh,
+  busy = false
+}) {
   const stats = computeDashboardStats(applications, todayYmd);
+  const isStale = Boolean(error) && applications.length > 0;
   const recentActivity = stats.activityOverTime.slice(-10);
   const maxActivity = Math.max(1, ...recentActivity.map(item => item.count));
 
@@ -29,15 +37,46 @@ export default function Dashboard({ applications, loading, error, todayYmd }) {
         <div>
           <h2 id="dashboard-title">Dashboard</h2>
           <p className="muted">
-            Portfolio metrics across all {stats.total} saved application{stats.total === 1 ? '' : 's'} (independent of table filter).
+            {isStale
+              ? `Cached snapshot (${stats.total} saved) — last refresh failed; metrics may be stale.`
+              : `Portfolio metrics across all ${stats.total} saved application${stats.total === 1 ? '' : 's'} (independent of table filter).`}
           </p>
         </div>
+        {isStale && <span className="stale-pill">Stale data</span>}
       </div>
+
+      {isStale && (
+        <div className="stale-banner" role="alert">
+          <span>Dashboard data may be out of date because refreshing failed ({error}).</span>
+          {onRetryRefresh && (
+            <button
+              type="button"
+              className="secondary button-sm"
+              onClick={onRetryRefresh}
+              disabled={loading || busy}
+            >
+              Retry refresh
+            </button>
+          )}
+        </div>
+      )}
 
       {loading && applications.length === 0 ? (
         <p className="muted" role="status">Loading dashboard metrics…</p>
       ) : error && applications.length === 0 ? (
-        <p className="muted">Dashboard metrics unavailable until applications load.</p>
+        <div className="stale-banner" role="alert">
+          <span>Dashboard metrics unavailable until applications load ({error}).</span>
+          {onRetryRefresh && (
+            <button
+              type="button"
+              className="secondary button-sm"
+              onClick={onRetryRefresh}
+              disabled={loading || busy}
+            >
+              Retry refresh
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <div className="kpi-grid" aria-label="Application summary counts">

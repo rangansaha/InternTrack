@@ -39,6 +39,15 @@ Note on verification scope: Automated tests and build below were executed by the
 - **Client unit & React workflow tests (`cd client; npm.cmd test`):** **13 passed, 0 failed** (`tests/api.test.js` 3, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 1; `2209.1ms`; verifies empty dashboard stats, offer rate, chronological activity chart transformation, UTF-8 BOM + RFC 4180 escaping + formula-injection protection, dashboard independence from table filter, and full-dataset CSV export).
 - **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 34 modules, `869ms`).
 
+## Code0 C03 verification & client hardening (2026-12-16, local Windows 11)
+
+Note on verification scope: Automated tests and build below were executed by the coding agent (Antigravity). Interactive Chrome visual checks (`W01`–`W12` and M2–M4 browser checks) remain pending personal execution.
+
+- **Server validation unit tests (`cd server; npm.cmd test`):** **13 passed, 0 failed** (`tests/validation.test.js`, `133.2ms`).
+- **Server real MongoDB API tests (`cd server; npm.cmd run test:api`):** **14 passed, 0 failed** (`tests/api.test.js`, `1503.6ms`).
+- **Client unit & React workflow tests (`cd client; npm.cmd test`):** **16 passed, 0 failed** (`tests/api.test.js` 4, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 3; `2598.2ms`; adds HTTP `204` + `AbortSignal` tests, mutation-success + refresh-failure recovery tests for create/edit/delete + stale dashboard labeling, and deferred-promise overlapping `load()` race tests).
+- **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 34 modules, `935ms`).
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.
