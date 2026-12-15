@@ -137,7 +137,7 @@ router.patch('/:id', async (req, res) => {
   const application = await Application.findOneAndUpdate(
     { _id: req.params.id, userId: req.user._id },
     { $set: updateFields },
-    { new: true, runValidators: true }
+    { returnDocument: 'after', runValidators: true }
   );
   if (!application) {
     return res.status(404).json({ message: 'Application not found.' });

@@ -73,6 +73,22 @@ Note on verification scope: Automated tests, coverage audit, `npm audit`, and pr
   - `server`: **2 critical advisories** on transitive `mongodb` driver (`GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`) via `mongoose@8.24.15`. `npm audit fix --force` recommends breaking major upgrade to `mongoose@9.13.6`, intentionally not forced during M6 freeze and documented in `README.md` (local dev uses `mongodb://127.0.0.1:27017` without SRV or OIDC).
 - **Manual walkthrough:** See [manual test checklist](MANUAL_TEST_CHECKLIST.md) for Chrome click-through and screenshot capture steps.
 
+## Security remediation verification (2026-12-16, branch `security/mongodb-driver-remediation`)
+
+Note on verification scope: Executed by the coding agent (Antigravity) on a separate local remediation branch starting from commit `9462956`.
+
+- **Breaking-change review & upgrade:**
+  - Verified Mongoose 9 requires Node `>=20.19.0` (project specifies `>=22.12.0`, running `v26.12.1`), drops callback-style `pre(..., next)` middleware (none used), converts `doValidate()` to promises (none used), disallows raw update pipelines by default (none used), and deprecates `{ new: true }` in `findOneAndUpdate()` in favor of `{ returnDocument: 'after' }`.
+  - Upgraded `mongoose` from `8.24.15` (`mongodb@6.20.0`) to `9.13.6` (`mongodb@7.9.1`) and updated `server/routes/applications.js` `findOneAndUpdate` to `{ returnDocument: 'after', runValidators: true }` (eliminating Mongoose 9 deprecation warnings).
+- **Full regression suite (all 46 tests + build):**
+  - `cd server; npm.cmd test`: **15 passed, 0 failed** (`128.7ms`).
+  - `cd server; npm.cmd run test:api`: **13 passed, 0 failed** (`2361.2ms`, zero Mongoose deprecation warnings).
+  - `cd client; npm.cmd test`: **18 passed, 0 failed** (`2836.5ms`).
+  - `cd client; npm.cmd run build`: **Succeeded** (`vite v7.3.8`, 35 modules, `878ms`).
+- **`npm audit` verification:**
+  - `cd server; npm.cmd audit`: **0 vulnerabilities** (`found 0 vulnerabilities`).
+  - `cd client; npm.cmd audit`: **0 vulnerabilities** (`found 0 vulnerabilities`).
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.

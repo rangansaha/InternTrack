@@ -17,7 +17,7 @@ Implemented through Milestone 5:
 
 ## Stack and architecture
 
-React 19 + Vite 7 (frontend), Node.js + Express 5 (HTTP API), MongoDB + Mongoose 8 (database), `bcryptjs` + `jsonwebtoken` (authentication). Native `fetch`; lightweight custom SVG/CSS charts (chosen over Recharts to maintain React 19 compatibility with zero extra frontend chart dependencies); plain JavaScript.
+React 19 + Vite 7 (frontend), Node.js + Express 5 (HTTP API), MongoDB + Mongoose 9 (database), `bcryptjs` + `jsonwebtoken` (authentication). Native `fetch`; lightweight custom SVG/CSS charts (chosen over Recharts to maintain React 19 compatibility with zero extra frontend chart dependencies); plain JavaScript.
 
 ```text
 React AuthPanel / Dashboard / Form / Table / CSV (client/src/)
@@ -142,7 +142,7 @@ See [docs/CODE0_LOG.md](docs/CODE0_LOG.md) for complete records and reflection.
 
 ## Known limitations
 
-- **`npm audit` server advisory:** `client` has 0 vulnerabilities; `server` reports 2 critical advisories on `mongodb` driver (`GHSA-qmhq-mh7j-xr7c`, `GHSA-77w5-j825-v4qm`, `GHSA-c5cf-gf4q-92vj`) via `mongoose@8.24.15`. Resolving requires a breaking major upgrade to `mongoose@9.13.6`, deferred beyond assessment freeze (local development uses direct `mongodb://127.0.0.1:27017` without SRV or OIDC).
+- Dependency audit status: both `server` (`mongoose@9.13.6` / `mongodb@7.9.1`) and `client` currently report **0 vulnerabilities** via `npm audit`.
 - Rate limiting is in-memory per Node process (resets on restart; suitable for single-instance local use, not distributed production clusters).
 - No email verification, password reset flow, pagination, or server-side token revocation list on logout (JWT remains stateless until expiry, though cleared from the client's `HttpOnly` cookie on logout).
 - Reminders are in-app indicators computed against local calendar dates (`YYYY-MM-DD`); no email, push, or background OS notifications.
