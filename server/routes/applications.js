@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import Application from '../models/Application.js';
+import { requireAuth, requireCsrf } from '../middleware/auth.js';
 import {
   DUPLICATE_MESSAGE,
   STATUSES,
@@ -9,20 +10,23 @@ import {
 } from '../validation.js';
 
 const router = Router();
+router.use(requireAuth);
+router.use(requireCsrf);
 
-async function findDuplicateApplication({ companyNormalized, roleNormalized, appliedDate, excludeId }) {
+async function findDuplicateApplication({ userId, companyNormalized, roleNormalized, appliedDate, excludeId }) {
   const idFilter = excludeId ? { _id: { $ne: excludeId } } : {};
   const indexedMatch = await Application.findOne({
     ...idFilter,
+    userId,
     companyNormalized,
     roleNormalized,
     appliedDate
   }).select('_id').lean();
   if (indexedMatch) return indexedMatch;
 
-  // Also check any legacy duplicate records preserved without normalized keys.
   const legacyCandidates = await Application.find({
     ...idFilter,
+    userId,
     appliedDate,
     $or: [
       { companyNormalized: { $exists: false } },
@@ -37,7 +41,7 @@ async function findDuplicateApplication({ companyNormalized, roleNormalized, app
 }
 
 router.get('/', async (req, res) => {
-  const filter = {};
+  const filter = { userId: req.user._id };
   if (req.query.status !== undefined && req.query.status !== '') {
     if (typeof req.query.status !== 'string' || !STATUSES.includes(req.query.status)) {
       return res.status(400).json({
@@ -63,6 +67,7 @@ router.post('/', async (req, res) => {
   const companyNormalized = normalizeText(data.company);
   const roleNormalized = normalizeText(data.role);
   const existingDuplicate = await findDuplicateApplication({
+    userId: req.user._id,
     companyNormalized,
     roleNormalized,
     appliedDate: data.appliedDate
@@ -73,6 +78,7 @@ router.post('/', async (req, res) => {
 
   const application = await Application.create({
     ...data,
+    userId: req.user._id,
     companyNormalized,
     roleNormalized
   });
@@ -91,7 +97,7 @@ router.patch('/:id', async (req, res) => {
     return res.status(400).json({ message: 'Invalid application.', errors });
   }
 
-  const existing = await Application.findById(req.params.id);
+  const existing = await Application.findOne({ _id: req.params.id, userId: req.user._id });
   if (!existing) {
     return res.status(404).json({ message: 'Application not found.' });
   }
@@ -111,6 +117,7 @@ router.patch('/:id', async (req, res) => {
   );
 
   const duplicate = await findDuplicateApplication({
+    userId: req.user._id,
     companyNormalized,
     roleNormalized,
     appliedDate: nextAppliedDate,
@@ -121,15 +128,14 @@ router.patch('/:id', async (req, res) => {
     return res.status(409).json({ message: DUPLICATE_MESSAGE });
   }
 
-  // Only set normalized index fields if no preserved legacy duplicate holds that slot.
   const updateFields = { ...data };
   if (!duplicate) {
     updateFields.companyNormalized = companyNormalized;
     updateFields.roleNormalized = roleNormalized;
   }
 
-  const application = await Application.findByIdAndUpdate(
-    req.params.id,
+  const application = await Application.findOneAndUpdate(
+    { _id: req.params.id, userId: req.user._id },
     { $set: updateFields },
     { new: true, runValidators: true }
   );
@@ -143,7 +149,10 @@ router.delete('/:id', async (req, res) => {
   if (!mongoose.isValidObjectId(req.params.id)) {
     return res.status(400).json({ message: 'Invalid application ID.' });
   }
-  const application = await Application.findByIdAndDelete(req.params.id);
+  const application = await Application.findOneAndDelete({
+    _id: req.params.id,
+    userId: req.user._id
+  });
   if (!application) {
     return res.status(404).json({ message: 'Application not found.' });
   }

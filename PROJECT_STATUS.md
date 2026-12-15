@@ -4,9 +4,9 @@ This file is the shared source of truth across AI tools (Antigravity, Claude, Ch
 
 ## Session Summary
 
-- **Date and time:** 2026-12-16 03:45 IST
-- **AI tool used:** Code0 `2.3.2` (`frigga.code0` in VS Code `1.151.0` for C03 review) + Antigravity (Gemini 4 Hydrogen (High)) for verification, fixes, regression tests, and documentation
-- **Current milestone:** M4 hardened (Code0 C03 verified & resolved; building on commit `fbf7eb8`)
+- **Date and time:** 2026-12-16 04:05 IST
+- **AI tool used:** Antigravity (Gemini 4 Hydrogen (High)) — continuing from C03 checkpoint `18208ea`
+- **Current milestone:** M5 — Authentication and User Data Isolation (implemented, verified, and checkpointed locally)
 
 ## Environment & Prerequisites Observed
 
@@ -17,66 +17,86 @@ This file is the shared source of truth across AI tools (Antigravity, Claude, Ch
 - **npm:** `11.19.1`
 - **Git:** `2.56.1.windows.2`
 - **MongoDB:** MongoDB Community Server 9.0, Windows service `MongoDB` `Running`, `127.0.0.1:27017` open.
-- **Git status:** Local checkpoint commits `7634a03`, `c80e423`, `fbf7eb8` plus uncommitted C03 hardening changes ready for review/commit. No remote configured; nothing pushed.
+- **Configuration:** `server/.env` updated locally with a random `JWT_SECRET` (gitignored; never committed or logged).
+- **Git status:** Clean working tree after M5 checkpoint commit; `server/.env`, `node_modules/`, and `client/dist/` confirmed ignored. No remote configured; nothing pushed.
 
 ## Completed Functionality
 
-### Milestones 1–4 (verified)
-- Full MERN CRUD, status filtering, `<dialog>` delete confirmation, normalized duplicate detection (`409` + partial unique index + concurrency guard + safe legacy duplicate handling), optional `assessmentDueDate` with timezone-safe in-app reminders, Dashboard summary/charts (filter-independent), and secure Excel-compatible CSV export.
+### Milestones 1–4 + Code0 C01–C03 (verified)
+- CRUD, status filtering, `<dialog>` delete confirmation, duplicate detection + concurrency guard, optional `assessmentDueDate` with timezone-safe in-app reminders, Dashboard summary/charts, secure Excel-compatible CSV export, and C03 reload/race/204 hardening.
 
-### Code0 C03 Independent Verification & Hardening
-- **1. Mutation success followed by refresh failure ([client/src/App.jsx](client/src/App.jsx), [client/src/Dashboard.jsx](client/src/Dashboard.jsx), [client/src/styles.css](client/src/styles.css)):**
-  - `load()` now returns `{ ok, aborted }` instead of hiding errors before success notices are set.
-  - `submit()` (create/edit) and `confirmDelete()` clear form/edit/dialog state once the server mutation succeeds, suppress unqualified `"Application saved/updated/deleted."` when refresh fails, display a clear warning distinguishing mutation success from refresh failure, and provide **`Retry refresh`** (re-running `GET` only without repeating the mutation).
-  - `Dashboard.jsx` labels cached metrics explicitly with a **`Stale data`** pill, stale subtitle, alert banner, and **`Retry refresh`** button when `error` is set with cached rows.
-- **2. Overlapping `load()` request race conditions ([client/src/App.jsx](client/src/App.jsx), [client/src/api.js](client/src/api.js)):**
-  - Added `loadSeqRef`, `AbortController` (`abortControllerRef`), and `statusFilterRef`, forwarded `AbortSignal` into `listApplications`, rethrew `AbortError` cleanly in `api.js`, disabled `Show all statuses` while busy, and guarded `setLoading(false)` and state updates so stale requests never overwrite newer results or prematurely clear `loading`.
-- **3. HTTP 204 empty-body handling ([client/src/api.js](client/src/api.js) vs [server/routes/applications.js](server/routes/applications.js)):**
-  - Verified `DELETE /api/applications/:id` returns `200 JSON`, classifying Finding 3 as a **latent compatibility issue**.
-  - Added `response.ok && (response.status === 204 || response.status === 205)` handling returning `null` while keeping strict `'Unexpected API response.'` validation on non-JSON `200` responses and HTTP errors on `!ok` responses.
+### Milestone 5 (implemented & verified)
+- **Backend authentication & security:**
+  - `server/models/User.js`: Name, normalized unique `email`, bcrypt `passwordHash` (`select: false` + `toJSON` strip), timestamps.
+  - `server/validation.js`: `validateRegister` (name 1–80, normalized email, password 8 chars to 72 UTF-8 bytes) and `validateLogin`.
+  - `server/middleware/auth.js`: `HttpOnly` + `SameSite=Lax` JWT cookie (`interntrack_token`), double-submit CSRF cookie (`interntrack_csrf`) + `X-CSRF-Token` `timingSafeEqual` verification (`requireCsrf` -> `403`), `requireAuth` (`401` on missing/invalid/expired tokens), and `getJwtSecret()` requiring env config (no hardcoded secret).
+  - `server/middleware/rateLimit.js`: Fixed-window per-IP rate limiter (`429` + `Retry-After`) applied to auth routes.
+  - `server/routes/auth.js`: `POST /api/auth/register`, `POST /api/auth/login` (generic `401` invalid credentials), `POST /api/auth/logout` (CSRF-checked when authenticated), and `GET /api/auth/me`.
+- **User data isolation & legacy migration:**
+  - `server/models/Application.js`: Added required `userId` (`ObjectId` ref `User`), updated partial unique index to `{ userId: 1, companyNormalized: 1, roleNormalized: 1, appliedDate: 1 }` (`unique_user_normalized_application`), and updated `ensureApplicationIndexes()` to drop the old M3 global index while preserving unowned legacy records safely without deletion or arbitrary auto-assignment.
+  - `server/routes/applications.js`: Protected all routes with `requireAuth` + `requireCsrf`; scoped every query/mutation to `req.user._id` (`404` on cross-user access).
+  - `server/scripts/migrate-legacy-owner.js`: Explicit dry-run/apply CLI migration script to assign legacy unowned records to a specified user while skipping duplicates safely.
+- **Frontend authentication & session isolation:**
+  - `client/src/api.js`: Added auth API wrappers (`getCurrentUser`, `registerUser`, `loginUser`, `logoutUser`), automatic `X-CSRF-Token` header attachment, `same-origin` credentials, and `error.status` propagation.
+  - `client/src/AuthPanel.jsx`: Responsive Sign in / Create account card matching InternTrack styling, with password visibility toggle, client/server field validation, loading states, and accessible error alerts.
+  - `client/src/App.jsx`: Restores session via `GET /api/auth/me`, renders user name and Logout button in header, clears all cached application/dashboard state on logout/401/user switch, increments `sessionEpochRef` + `loadSeqRef` and aborts pending fetches so prior-session requests cannot leak into another user's view, and preserves all C03 fixes.
 
 ## Files Changed in This Session
 
+- Updated `server/package.json` & `server/package-lock.json` (added `bcryptjs`, `jsonwebtoken`)
+- Updated `server/.env.example` (and configured `JWT_SECRET` in local gitignored `server/.env`)
+- Created `server/models/User.js`
+- Created `server/middleware/auth.js`
+- Created `server/middleware/rateLimit.js`
+- Created `server/routes/auth.js`
+- Created `server/scripts/migrate-legacy-owner.js`
+- Updated `server/validation.js`
+- Updated `server/models/Application.js`
+- Updated `server/routes/applications.js`
+- Updated `server/app.js`
+- Updated `server/index.js`
+- Updated `server/tests/validation.test.js`
+- Updated `server/tests/api.test.js`
+- Created `client/src/AuthPanel.jsx`
 - Updated `client/src/api.js`
 - Updated `client/src/App.jsx`
-- Updated `client/src/Dashboard.jsx`
 - Updated `client/src/styles.css`
 - Updated `client/tests/api.test.js`
 - Updated `client/tests/workflow.test.js`
-- Updated `docs/CODE0_LOG.md`
+- Updated `README.md`
 - Updated `docs/TESTING.md`
 - Updated `PROJECT_STATUS.md`
 
 ## Commands Executed & Actual Test Results
 
 - **Automated agent verification (Antigravity):**
-  1. `cd server; npm.cmd test` -> **13 passed, 0 failed** (`tests/validation.test.js`, 133.2ms)
-  2. `cd server; npm.cmd run test:api` (outside sandbox against isolated `interntrack_test_...` DB) -> **14 passed, 0 failed** (`tests/api.test.js`, 1503.6ms)
-  3. `cd client; npm.cmd test` -> **16 passed, 0 failed** (`tests/api.test.js` 4, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 3; 2598.2ms)
-  4. `cd client; npm.cmd run build` -> **Build succeeded** (`vite v7.3.8`, 34 modules, 935ms)
+  1. `cd server; npm.cmd test` -> **15 passed, 0 failed** (`tests/validation.test.js`, 129.6ms)
+  2. `cd server; npm.cmd run test:api` (outside sandbox against isolated `interntrack_test_...` DB) -> **13 passed, 0 failed** (`tests/api.test.js`, 2229.6ms)
+  3. `cd client; npm.cmd test` -> **18 passed, 0 failed** (`tests/api.test.js` 5, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 4; 2693.7ms)
+  4. `cd client; npm.cmd run build` -> **Build succeeded** (`vite v7.3.8`, 35 modules, 867ms)
+  5. Live dev server probe (`GET http://127.0.0.1:5173/api/auth/me`) -> Returned `401` (M5 active on running servers).
 - **Personal verification (Rangan Saha):**
-  - Ran Code0 `2.3.2` activities `C01`, `C02`, and `C03` in VS Code `1.151.0`.
-  - Interactive Chrome click-through (`W01`–`W12` and M2–M4 visual checks) and real screenshots remain **Not run** (pending personal Chrome testing).
+  - Completed Code0 `2.3.2` activities `C01`, `C02`, and `C03` in earlier sessions (preserved intact; no new Code0 activities claimed here).
+  - Interactive Chrome click-through (`W01`–`W12` + M5 auth/isolation visual check) and real screenshots remain **Not run** (pending personal Chrome testing).
 
 ## Known Bugs and Limitations
 
-- **Scope note:** Authentication (M5) intentionally omitted unless explicitly requested later.
-- **Remaining tasks:** Code0 `C04` (persistence test review), personal Chrome walkthrough + screenshots (`docs/screenshots/`), and M6 final regression/demo prep.
-- `STATUSES` is defined in `server/validation.js`, `client/src/App.jsx`, and `client/src/dashboard.js`.
+- Rate limiter is in-memory per process (resets on server restart).
+- Stateless JWTs remain valid until expiry if captured externally before logout (mitigated by `HttpOnly`, `SameSite=Lax`, CSRF protection, and cookie clearing on logout), and no email verification / password reset flow is included.
+- Interactive Chrome walkthrough and screenshots remain pending personal execution.
 
 ## Code0 Activities Completed
 
-- **3 of 3–5 completed:** `C01` (validation), `C02` (API routes/error handling), `C03` (React error states, request races, and 204 handling).
-- **Recommended remaining:** `C04` (persistence test review in `server/tests/api.test.js`) + final Code0 reflection in `docs/CODE0_LOG.md`.
+- **3 of 3–5 completed (preserved):** `C01` (validation), `C02` (API/error handling), `C03` (React reload, race, and 204 handling).
+- **Remaining:** `C04` (persistence test review) + Reflection in `docs/CODE0_LOG.md`.
 
 ## Remaining Tasks
 
-- Commit C03 hardening changes locally after personal review.
-- Visually verify `http://127.0.0.1:5173` in Chrome and capture sanitized screenshots for `docs/screenshots/`.
-- Complete Code0 activity `C04` and the Reflection section in `docs/CODE0_LOG.md`.
-- Complete **Milestone 6**: final regression check, `README.md` final polish, and interview demonstration preparation.
+- Personal Chrome walkthrough of M5 (register two fictional users, verify dashboard/table/CSV isolation, logout, session restore on reload, capture screenshots under `docs/screenshots/`).
+- Complete Code0 `C04` and Reflection in `docs/CODE0_LOG.md`.
+- **Milestone 6:** Final regression run, documentation & walkthrough polish, screenshots, and interview demonstration preparation.
 
 ## Exact Next Action
 
-1. Review the C03 changes locally (`git diff`), open `http://127.0.0.1:5173` in Chrome to verify the UI and capture screenshots under `docs/screenshots/`.
-2. Complete Code0 activity **C04** (reviewing `server/tests/api.test.js` persistence test) and proceed to **Milestone 6** (final regression, docs/reflection polish, and demo prep).
+1. Open `http://127.0.0.1:5173` in Chrome to personally test registration, login, password visibility toggle, cross-user isolation, and logout.
+2. Complete Code0 activity **C04** in VS Code, and then proceed to **Milestone 6** (final regression, screenshots, and submission prep).

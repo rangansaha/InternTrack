@@ -81,15 +81,28 @@ function normalize(value) {
   return typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
 }
 
-function createFakeApi(initialRows = []) {
+function createFakeApi(initialRows = [], { initialUser = { _id: 'user-a', name: 'Alice', email: 'alice@example.com' } } = {}) {
   let nextId = 1;
   let rows = initialRows.map(r => ({ assessmentDueDate: null, ...r }));
+  let currentUser = initialUser;
   const requests = [];
 
   const fetchMock = async (url, options = {}) => {
     const method = options.method || 'GET';
     requests.push({ url, method, body: options.body ? JSON.parse(options.body) : null });
     const parsed = new URL(url, 'http://127.0.0.1:5173');
+
+    if (parsed.pathname === '/api/auth/me' && method === 'GET') {
+      if (!currentUser) {
+        return new Response(JSON.stringify({ message: 'Authentication required.' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ user: currentUser, csrfToken: 'csrf-token-a' }), { status: 200 });
+    }
+
+    if (parsed.pathname === '/api/auth/logout' && method === 'POST') {
+      currentUser = null;
+      return new Response(JSON.stringify({ message: 'Logged out.' }), { status: 200 });
+    }
 
     if (parsed.pathname === '/api/applications' && method === 'GET') {
       const status = parsed.searchParams.get('status');
@@ -418,7 +431,14 @@ test('mutation success followed by refresh failure distinguishes outcome, marks 
 
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, options = {}) => {
+    const parsed = new URL(url, 'http://127.0.0.1:5173');
     const method = options.method || 'GET';
+    if (parsed.pathname === '/api/auth/me' && method === 'GET') {
+      return new Response(JSON.stringify({
+        user: { _id: 'user-a', name: 'Alice', email: 'alice@example.com' },
+        csrfToken: 'csrf-token'
+      }), { status: 200 });
+    }
     if (method === 'GET') {
       getCount += 1;
       if (failNextGet) {
@@ -556,6 +576,12 @@ test('overlapping load requests ignore stale results and keep loading true until
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (url, options = {}) => {
     const parsed = new URL(url, 'http://127.0.0.1:5173');
+    if (parsed.pathname === '/api/auth/me') {
+      return Promise.resolve(new Response(JSON.stringify({
+        user: { _id: 'user-a', name: 'Alice', email: 'alice@example.com' },
+        csrfToken: 'csrf-token'
+      }), { status: 200 }));
+    }
     const status = parsed.searchParams.get('status') || '';
     const d = createDeferred();
     deferredQueue.push({ status, signal: options.signal, ...d });
@@ -567,10 +593,11 @@ test('overlapping load requests ignore stale results and keep loading true until
   let root;
 
   try {
-    // Initial load ('')
+    // Initial auth restore + load ('')
     await React.act(async () => {
       root = createRoot(container);
       root.render(React.createElement(App));
+      await flush();
     });
     assert.equal(deferredQueue.length, 1);
     await React.act(async () => {
@@ -637,6 +664,226 @@ test('overlapping load requests ignore stale results and keep loading true until
     assert.equal(container.querySelector('#status-filter').value, 'Offer');
     assert.equal(container.querySelectorAll('tbody tr').length, 1);
     assert.match(container.querySelector('tbody').textContent, /Offer Co/);
+  } finally {
+    await React.act(async () => {
+      root?.unmount();
+    });
+    container.remove();
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('auth UI: registration/login validation, password toggle, logout state cleanup, and user isolation', async () => {
+  const users = new Map();
+  const appsByUser = new Map();
+  let activeUser = null;
+  let pendingAliceDeferred = null;
+  let blockNextAliceFetch = false;
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options = {}) => {
+    const parsed = new URL(url, 'http://127.0.0.1:5173');
+    const method = options.method || 'GET';
+
+    if (parsed.pathname === '/api/auth/me') {
+      if (!activeUser) {
+        return new Response(JSON.stringify({ message: 'Authentication required.' }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ user: activeUser, csrfToken: 'csrf-1' }), { status: 200 });
+    }
+
+    if (parsed.pathname === '/api/auth/register' && method === 'POST') {
+      const body = JSON.parse(options.body);
+      const email = body.email.trim().toLowerCase();
+      if (users.has(email)) {
+        return new Response(JSON.stringify({ message: 'An account with this email already exists.' }), { status: 409 });
+      }
+      const user = { _id: `user-${users.size + 1}`, name: body.name.trim(), email, password: body.password };
+      users.set(email, user);
+      appsByUser.set(user._id, []);
+      activeUser = { _id: user._id, name: user.name, email: user.email };
+      return new Response(JSON.stringify({ user: activeUser, csrfToken: 'csrf-reg' }), { status: 201 });
+    }
+
+    if (parsed.pathname === '/api/auth/login' && method === 'POST') {
+      const body = JSON.parse(options.body);
+      const email = body.email.trim().toLowerCase();
+      const found = users.get(email);
+      if (!found || found.password !== body.password) {
+        return new Response(JSON.stringify({ message: 'Invalid email or password.' }), { status: 401 });
+      }
+      activeUser = { _id: found._id, name: found.name, email: found.email };
+      return new Response(JSON.stringify({ user: activeUser, csrfToken: 'csrf-login' }), { status: 200 });
+    }
+
+    if (parsed.pathname === '/api/auth/logout' && method === 'POST') {
+      activeUser = null;
+      return new Response(JSON.stringify({ message: 'Logged out.' }), { status: 200 });
+    }
+
+    if (parsed.pathname === '/api/applications' && method === 'GET') {
+      if (!activeUser) {
+        return new Response(JSON.stringify({ message: 'Authentication required.' }), { status: 401 });
+      }
+      if (blockNextAliceFetch && activeUser._id === 'user-1') {
+        blockNextAliceFetch = false;
+        pendingAliceDeferred = createDeferred();
+        return pendingAliceDeferred.promise;
+      }
+      return new Response(JSON.stringify(appsByUser.get(activeUser._id) || []), { status: 200 });
+    }
+
+    if (parsed.pathname === '/api/applications' && method === 'POST') {
+      const body = JSON.parse(options.body);
+      const list = appsByUser.get(activeUser._id) || [];
+      const created = { _id: `app-${activeUser._id}-${list.length + 1}`, ...body, assessmentDueDate: body.assessmentDueDate || null };
+      appsByUser.set(activeUser._id, [created, ...list]);
+      return new Response(JSON.stringify(created), { status: 201 });
+    }
+
+    return new Response(JSON.stringify({ message: 'Not found' }), { status: 404 });
+  };
+
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root;
+
+  try {
+    // 1. Starts unauthenticated -> shows login form
+    await React.act(async () => {
+      root = createRoot(container);
+      root.render(React.createElement(App));
+      await flush();
+    });
+    assert.match(container.textContent, /Sign in to InternTrack/);
+
+    // 2. Toggle password visibility button works
+    const pwInput = container.querySelector('#auth-password');
+    const toggleBtn = container.querySelector('button[aria-label="Show password"]');
+    assert.equal(pwInput.type, 'password');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+    await React.act(async () => {
+      toggleBtn.click();
+    });
+    assert.equal(container.querySelector('#auth-password').type, 'text');
+    assert.equal(container.querySelector('button[aria-label="Hide password"]').getAttribute('aria-pressed'), 'true');
+
+    // 3. Switch to Create account & check client validation (short password)
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Create account').click();
+    });
+    await React.act(async () => {
+      setControlValue(container.querySelector('#auth-name'), 'Alice');
+      setControlValue(container.querySelector('#auth-email'), 'alice@example.com');
+      setControlValue(container.querySelector('#auth-password'), 'short');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.textContent, /at least 8 characters/);
+
+    // 4. Register Alice & add an application
+    await React.act(async () => {
+      setControlValue(container.querySelector('#auth-password'), 'AlicePass123!');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.textContent, /Signed in as Alice/);
+
+    await React.act(async () => {
+      setControlValue(container.querySelector('#company'), 'Alice Secret Co (fictional)');
+      setControlValue(container.querySelector('#role'), 'Backend Intern');
+      setControlValue(container.querySelector('#appliedDate'), '2026-12-16');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.querySelector('.dashboard-panel').textContent, /Total1/);
+    assert.match(container.querySelector('tbody').textContent, /Alice Secret Co/);
+
+    // 5. Start a slow Refresh for Alice, then Logout before it finishes, and register/login Bob
+    blockNextAliceFetch = true;
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Refresh').click();
+    });
+    assert.ok(pendingAliceDeferred);
+
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Logout').click();
+      await flush();
+    });
+    // Cached application & dashboard state must be cleared immediately on logout
+    assert.match(container.textContent, /Sign in to InternTrack/);
+    assert.equal(container.textContent.includes('Alice Secret Co'), false);
+    assert.equal(container.querySelector('.dashboard-panel'), null);
+
+    // Register Bob
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Create account').click();
+    });
+    await React.act(async () => {
+      setControlValue(container.querySelector('#auth-name'), 'Bob');
+      setControlValue(container.querySelector('#auth-email'), 'bob@example.com');
+      setControlValue(container.querySelector('#auth-password'), 'BobPass123!');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.textContent, /Signed in as Bob/);
+    assert.match(container.textContent, /No applications yet/);
+
+    // Now resolve Alice's stale pending fetch -> must NOT leak into Bob's workspace!
+    await React.act(async () => {
+      pendingAliceDeferred.resolve(new Response(JSON.stringify(appsByUser.get('user-1')), { status: 200 }));
+      await flush();
+    });
+    assert.equal(container.textContent.includes('Alice Secret Co'), false);
+    assert.match(container.querySelector('.dashboard-panel').textContent, /Total0/);
+
+    // Add Bob's own application and verify CSV exports ONLY Bob's data
+    await React.act(async () => {
+      setControlValue(container.querySelector('#company'), 'Bob Solo Studio (fictional)');
+      setControlValue(container.querySelector('#role'), 'Frontend Intern');
+      setControlValue(container.querySelector('#appliedDate'), '2026-12-16');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+
+    const origCreateObjectURL = globalThis.URL.createObjectURL;
+    const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+    let exportedBlob = null;
+    globalThis.URL.createObjectURL = blob => { exportedBlob = blob; return 'blob:bob'; };
+    globalThis.URL.revokeObjectURL = () => {};
+    try {
+      await React.act(async () => {
+        Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Export CSV').click();
+        await flush();
+      });
+      const csvText = await exportedBlob.text();
+      assert.match(csvText, /Bob Solo Studio/);
+      assert.equal(csvText.includes('Alice Secret Co'), false);
+    } finally {
+      globalThis.URL.createObjectURL = origCreateObjectURL;
+      globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+    }
+
+    // Logout Bob and verify invalid login error, then valid login restores Alice's session
+    await React.act(async () => {
+      Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Logout').click();
+      await flush();
+    });
+    await React.act(async () => {
+      setControlValue(container.querySelector('#auth-email'), 'alice@example.com');
+      setControlValue(container.querySelector('#auth-password'), 'WrongPass!');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.textContent, /Invalid email or password\./);
+
+    await React.act(async () => {
+      setControlValue(container.querySelector('#auth-password'), 'AlicePass123!');
+      container.querySelector('form').dispatchEvent(new domWindow.Event('submit', { bubbles: true, cancelable: true }));
+      await flush();
+    });
+    assert.match(container.textContent, /Signed in as Alice/);
+    assert.match(container.querySelector('tbody').textContent, /Alice Secret Co/);
   } finally {
     await React.act(async () => {
       root?.unmount();

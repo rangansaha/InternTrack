@@ -1,6 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeText, validateApplication, validDate } from '../validation.js';
+import {
+  normalizeEmail,
+  normalizeText,
+  validateApplication,
+  validateLogin,
+  validateRegister,
+  validDate
+} from '../validation.js';
 const sample = { company: 'Nova Lantern Labs (fictional)', role: 'Backend Intern', status: 'Applied', appliedDate: '2026-12-16' };
 
 test('accept valid fields, trim and ignore extra fields', () => {
@@ -99,4 +106,31 @@ test('assessmentDueDate is optional on create, validated when set, and clearable
     { errors: {}, data: { assessmentDueDate: null } }
   );
   assert.ok(validateApplication({ assessmentDueDate: 'invalid' }, { partial: true }).errors.assessmentDueDate);
+});
+test('validateRegister normalizes email, enforces 8-72 byte password bounds, and rejects invalid fields', () => {
+  const valid = validateRegister({
+    name: '  Rangan Saha ',
+    email: '  Rangan.Test@Example.COM ',
+    password: 'StrongPassword123!'
+  });
+  assert.deepEqual(valid, {
+    errors: {},
+    data: { name: 'Rangan Saha', email: 'rangan.test@example.com', password: 'StrongPassword123!' }
+  });
+
+  // 72 ASCII bytes passes; 73 bytes or multi-byte UTF-8 > 72 bytes fails
+  assert.equal(validateRegister({ name: 'A', email: 'a@b.co', password: 'a'.repeat(72) }).errors.password, undefined);
+  assert.ok(validateRegister({ name: 'A', email: 'a@b.co', password: 'a'.repeat(73) }).errors.password);
+  assert.ok(validateRegister({ name: 'A', email: 'a@b.co', password: '🔒'.repeat(19) }).errors.password); // 76 UTF-8 bytes
+  assert.ok(validateRegister({ name: 'A', email: 'a@b.co', password: 'short7' }).errors.password);
+  assert.ok(validateRegister({ name: '   ', email: 'bad-email', password: 'Password123' }).errors.name);
+  assert.ok(validateRegister({ name: '   ', email: 'bad-email', password: 'Password123' }).errors.email);
+  assert.ok(validateRegister(null).errors.body);
+});
+test('validateLogin normalizes email and rejects missing fields', () => {
+  assert.equal(normalizeEmail(' User@Example.COM '), 'user@example.com');
+  const ok = validateLogin({ email: ' User@Example.COM ', password: 'secret' });
+  assert.deepEqual(ok, { errors: {}, data: { email: 'user@example.com', password: 'secret' } });
+  assert.ok(validateLogin({ email: 'not-an-email', password: '' }).errors.email);
+  assert.ok(validateLogin({ email: 'not-an-email', password: '' }).errors.password);
 });

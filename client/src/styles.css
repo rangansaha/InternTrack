@@ -95,6 +95,70 @@ h1 span {
   white-space: nowrap;
 }
 
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.user-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-pill {
+  font-size: 0.82rem;
+  background: #fff;
+  border: 1px solid #d3dce8;
+  border-radius: 20px;
+  padding: 6px 12px;
+  color: #334155;
+}
+
+.auth-shell {
+  max-width: 460px;
+  margin: 12px auto 0;
+}
+
+.auth-panel h2 {
+  margin-top: 4px;
+}
+
+.auth-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.auth-tab {
+  margin-top: 0;
+}
+
+.auth-tab.active {
+  background: #1d5db6;
+  color: #fff;
+}
+
+.password-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.password-row input {
+  flex: 1 1 auto;
+}
+
+.field-hint {
+  color: #64748b;
+  font-size: 0.78rem;
+}
+
 .dashboard-panel {
   margin-bottom: 20px;
 }

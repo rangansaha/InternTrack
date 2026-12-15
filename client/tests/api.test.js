@@ -3,7 +3,12 @@ import assert from 'node:assert/strict';
 import {
   createApplication,
   deleteApplication,
+  getCurrentUser,
   listApplications,
+  loginUser,
+  logoutUser,
+  registerUser,
+  setClientCsrfToken,
   updateApplication
 } from '../src/api.js';
 
@@ -49,7 +54,7 @@ test('createApplication, updateApplication and deleteApplication send expected m
 
   assert.equal(calls[0].url, '/api/applications');
   assert.equal(calls[0].options.method, 'POST');
-  assert.equal(calls[0].options.headers['Content-Type'], 'application/json');
+  assert.equal(new Headers(calls[0].options.headers).get('Content-Type'), 'application/json');
   assert.equal(calls[0].options.body, JSON.stringify(sample));
 
   assert.equal(calls[1].url, '/api/applications/abc123');
@@ -136,4 +141,39 @@ test('api wrapper handles HTTP 204 empty body without weakening 200/!ok validati
     );
     assert.equal(seenSignal, controller.signal);
   });
+});
+
+test('auth api wrappers restore session, handle 401, and attach CSRF token on mutations', async () => {
+  setClientCsrfToken('');
+  const seenHeaders = [];
+  await withMockFetch(async (url, options = {}) => {
+    seenHeaders.push({ url, method: options.method || 'GET', csrf: new Headers(options.headers || {}).get('X-CSRF-Token') });
+    if (url.endsWith('/api/auth/login')) {
+      return new Response(JSON.stringify({ user: { _id: 'u1', name: 'Alice', email: 'alice@example.com' }, csrfToken: 'csrf-123' }), { status: 200 });
+    }
+    if (url.endsWith('/api/auth/register')) {
+      return new Response(JSON.stringify({ user: { _id: 'u2', name: 'Bob', email: 'bob@example.com' }, csrfToken: 'csrf-456' }), { status: 201 });
+    }
+    if (url.endsWith('/api/auth/me')) {
+      return new Response(JSON.stringify({ message: 'Authentication required.' }), { status: 401 });
+    }
+    if (url.endsWith('/api/auth/logout')) {
+      return new Response(JSON.stringify({ message: 'Logged out.' }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ _id: 'a1' }), { status: 201 });
+  }, async () => {
+    assert.equal(await getCurrentUser(), null);
+    const loggedIn = await loginUser({ email: 'alice@example.com', password: 'Password123!' });
+    assert.equal(loggedIn.name, 'Alice');
+    await createApplication({ company: 'Co', role: 'Intern', status: 'Applied', appliedDate: '2026-12-16' });
+    await logoutUser();
+    const registered = await registerUser({ name: 'Bob', email: 'bob@example.com', password: 'Password123!' });
+    assert.equal(registered.name, 'Bob');
+  });
+
+  const postCall = seenHeaders.find(h => h.url === '/api/applications');
+  assert.equal(postCall.csrf, 'csrf-123');
+  const logoutCall = seenHeaders.find(h => h.url === '/api/auth/logout');
+  assert.equal(logoutCall.csrf, 'csrf-123');
+  setClientCsrfToken('');
 });

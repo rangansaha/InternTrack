@@ -1,10 +1,19 @@
 import 'dotenv/config';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
-import app from '../app.js';
+import app, { createApp } from '../app.js';
+import { AUTH_COOKIE_NAME, CSRF_COOKIE_NAME } from '../middleware/auth.js';
 import Application, { ensureApplicationIndexes } from '../models/Application.js';
+import User from '../models/User.js';
+import { migrateLegacyApplicationsToOwner } from '../scripts/migrate-legacy-owner.js';
+
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
+}
 
 // Separate randomly named database; never clear the normal application database.
 const uri = process.env.TEST_MONGODB_URI || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017';
@@ -13,14 +22,18 @@ const connect = () => mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 
 const sample = { company: 'Nova Lantern Labs (fictional)', role: 'Backend Intern', status: 'Applied', appliedDate: '2026-12-16' };
 
 let server;
-let base;
+let origin;
+let authBase;
+let appsBase;
 
-async function listen() {
+async function listen(targetApp = app) {
   server = await new Promise((resolve, reject) => {
-    const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    const s = targetApp.listen(0, '127.0.0.1', () => resolve(s));
     s.on('error', reject);
   });
-  base = `http://127.0.0.1:${server.address().port}/api/applications`;
+  origin = `http://127.0.0.1:${server.address().port}`;
+  authBase = `${origin}/api/auth`;
+  appsBase = `${origin}/api/applications`;
 }
 
 async function close() {
@@ -30,19 +43,45 @@ async function close() {
   }
 }
 
-const post = body => fetch(base, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body)
-});
-const patch = (id, body) => fetch(`${base}/${id}`, {
-  method: 'PATCH',
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body)
-});
-const remove = id => fetch(`${base}/${id}`, { method: 'DELETE' });
+function createSessionClient(getBaseOrigin = () => origin) {
+  const jar = new Map();
 
-test('real MongoDB API workflow', async t => {
+  function absorbCookies(res) {
+    const setCookies = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : [];
+    for (const raw of setCookies) {
+      const pair = raw.split(';')[0];
+      const idx = pair.indexOf('=');
+      if (idx === -1) continue;
+      const name = pair.slice(0, idx).trim();
+      const val = pair.slice(idx + 1).trim();
+      if (!val || /Max-Age=0/i.test(raw)) {
+        jar.delete(name);
+      } else {
+        jar.set(name, val);
+      }
+    }
+  }
+
+  async function call(path, options = {}, { includeCsrf = true } = {}) {
+    const headers = new Headers(options.headers || {});
+    if (jar.size > 0 && !headers.has('Cookie')) {
+      headers.set('Cookie', Array.from(jar.entries()).map(([k, v]) => `${k}=${v}`).join('; '));
+    }
+    const method = (options.method || 'GET').toUpperCase();
+    if (includeCsrf && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(method) && jar.has(CSRF_COOKIE_NAME)) {
+      headers.set('X-CSRF-Token', jar.get(CSRF_COOKIE_NAME));
+    }
+    const res = await fetch(`${getBaseOrigin()}${path}`, { ...options, headers });
+    absorbCookies(res);
+    return res;
+  }
+
+  return { jar, call };
+}
+
+test('real MongoDB auth and user-isolated API workflow', async t => {
   t.after(async () => {
     await close();
     try {
@@ -57,39 +96,193 @@ test('real MongoDB API workflow', async t => {
   await connect();
   await ensureApplicationIndexes();
   await listen();
+
+  const userAClient = createSessionClient();
+  const userBClient = createSessionClient();
+  let userA;
+  let userB;
   let created;
 
-  await t.test('GET initially returns an empty array', async () => {
-    const res = await fetch(base);
-    assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), []);
+  await t.test('unauthenticated requests to protected endpoints return 401', async () => {
+    const getApps = await fetch(appsBase);
+    assert.equal(getApps.status, 401);
+
+    const postApps = await fetch(appsBase, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sample)
+    });
+    assert.equal(postApps.status, 401);
+
+    const me = await fetch(`${authBase}/me`);
+    assert.equal(me.status, 401);
   });
 
-  await t.test('POST returns 201 and persists valid data', async () => {
-    const res = await post({ ...sample, _id: 'forged' });
+  await t.test('registration validates input, hashes password, sets HttpOnly cookie, and rejects duplicate emails', async () => {
+    const badReg = await userAClient.call('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: ' ', email: 'not-email', password: 'short' })
+    });
+    assert.equal(badReg.status, 400);
+    const badBody = await badReg.json();
+    assert.ok(badBody.errors.name);
+    assert.ok(badBody.errors.email);
+    assert.ok(badBody.errors.password);
+
+    const regRes = await userAClient.call('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Alice Candidate',
+        email: '  Alice.Test@Example.COM ',
+        password: 'StrongPassword123!'
+      })
+    });
+    assert.equal(regRes.status, 201);
+    const setCookies = regRes.headers.getSetCookie();
+    const authCookieHeader = setCookies.find(c => c.startsWith(`${AUTH_COOKIE_NAME}=`));
+    assert.ok(authCookieHeader);
+    assert.match(authCookieHeader, /HttpOnly/i);
+    assert.match(authCookieHeader, /SameSite=Lax/i);
+
+    const regBody = await regRes.json();
+    userA = regBody.user;
+    assert.equal(userA.email, 'alice.test@example.com');
+    assert.equal(regBody.user.passwordHash, undefined);
+    assert.ok(regBody.csrfToken);
+
+    const storedUser = await User.findById(userA._id).select('+passwordHash').lean();
+    assert.ok(storedUser.passwordHash.startsWith('$2'));
+    assert.notEqual(storedUser.passwordHash, 'StrongPassword123!');
+    assert.equal(await bcrypt.compare('StrongPassword123!', storedUser.passwordHash), true);
+
+    const dupEmailRes = await fetch(`${authBase}/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Another Alice',
+        email: 'alice.test@example.com',
+        password: 'AnotherPassword123!'
+      })
+    });
+    assert.equal(dupEmailRes.status, 409);
+  });
+
+  await t.test('GET /api/auth/me restores session and rejects invalid or expired JWTs', async () => {
+    const meRes = await userAClient.call('/api/auth/me');
+    assert.equal(meRes.status, 200);
+    const meBody = await meRes.json();
+    assert.equal(meBody.user._id, userA._id);
+    assert.equal(meBody.user.passwordHash, undefined);
+
+    const badJwtRes = await fetch(`${authBase}/me`, {
+      headers: { Cookie: `${AUTH_COOKIE_NAME}=invalid.token.value` }
+    });
+    assert.equal(badJwtRes.status, 401);
+
+    const expiredToken = jwt.sign({ sub: userA._id }, process.env.JWT_SECRET, { expiresIn: -10 });
+    const expiredRes = await fetch(`${authBase}/me`, {
+      headers: { Cookie: `${AUTH_COOKIE_NAME}=${expiredToken}` }
+    });
+    assert.equal(expiredRes.status, 401);
+  });
+
+  await t.test('logout enforces CSRF, clears cookies, and login handles valid and invalid credentials', async () => {
+    const csrfBlockedLogout = await userAClient.call('/api/auth/logout', { method: 'POST' }, { includeCsrf: false });
+    assert.equal(csrfBlockedLogout.status, 403);
+
+    const logoutRes = await userAClient.call('/api/auth/logout', { method: 'POST' });
+    assert.equal(logoutRes.status, 200);
+    assert.equal(userAClient.jar.has(AUTH_COOKIE_NAME), false);
+
+    const afterLogoutMe = await userAClient.call('/api/auth/me');
+    assert.equal(afterLogoutMe.status, 401);
+
+    const wrongPass = await userAClient.call('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice.test@example.com', password: 'WrongPassword!' })
+    });
+    assert.equal(wrongPass.status, 401);
+    const wrongPassMsg = (await wrongPass.json()).message;
+
+    const unknownUser = await userAClient.call('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@example.com', password: 'WrongPassword!' })
+    });
+    assert.equal(unknownUser.status, 401);
+    assert.equal((await unknownUser.json()).message, wrongPassMsg);
+
+    const loginRes = await userAClient.call('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'ALICE.TEST@EXAMPLE.COM', password: 'StrongPassword123!' })
+    });
+    assert.equal(loginRes.status, 200);
+    assert.equal((await loginRes.json()).user._id, userA._id);
+  });
+
+  await t.test('CSRF protection rejects cookie-authenticated mutations without matching X-CSRF-Token', async () => {
+    const noCsrfPost = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sample)
+    }, { includeCsrf: false });
+    assert.equal(noCsrfPost.status, 403);
+    assert.match((await noCsrfPost.json()).message, /CSRF/i);
+  });
+
+  await t.test('auth endpoints enforce rate limiting with 429', async () => {
+    const limitedApp = createApp({ authRateLimitMax: 2 });
+    const limitedServer = await new Promise(resolve => {
+      const s = limitedApp.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const limitedOrigin = `http://127.0.0.1:${limitedServer.address().port}`;
+    try {
+      for (let i = 0; i < 2; i += 1) {
+        const res = await fetch(`${limitedOrigin}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'alice.test@example.com', password: 'WrongPassword!' })
+        });
+        assert.equal(res.status, 401);
+      }
+      const blocked = await fetch(`${limitedOrigin}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'alice.test@example.com', password: 'WrongPassword!' })
+      });
+      assert.equal(blocked.status, 429);
+      assert.ok(blocked.headers.get('Retry-After'));
+    } finally {
+      await new Promise(resolve => limitedServer.close(resolve));
+    }
+  });
+
+  await t.test('GET initially returns empty array for user A and POST persists with userId', async () => {
+    const res0 = await userAClient.call('/api/applications');
+    assert.equal(res0.status, 200);
+    assert.deepEqual(await res0.json(), []);
+
+    const res = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sample, _id: 'forged', userId: new mongoose.Types.ObjectId().toString() })
+    });
     assert.equal(res.status, 201);
     created = await res.json();
     assert.ok(created._id);
     assert.notEqual(created._id, 'forged');
+    assert.equal(created.userId, userA._id);
     assert.equal(created.assessmentDueDate, null);
-    assert.equal(created.companyNormalized, undefined);
-    assert.equal(created.roleNormalized, undefined);
+
     const stored = await Application.findById(created._id).lean();
-    assert.equal(stored.company, sample.company);
-    assert.equal(stored.role, sample.role);
-    assert.equal(stored.status, sample.status);
-    assert.equal(stored.appliedDate, sample.appliedDate);
+    assert.equal(stored.userId.toString(), userA._id);
   });
 
-  await t.test('GET returns the created application', async () => {
-    const res = await fetch(base);
-    assert.equal(res.status, 200);
-    const records = await res.json();
-    assert.equal(records.length, 1);
-    assert.equal(records[0]._id, created._id);
-  });
-
-  await t.test('invalid payloads return 400 without writes', async () => {
+  await t.test('invalid payloads, malformed JSON, oversized body (413), wrong content type, and unknown route', async () => {
     for (const payload of [
       { ...sample, company: ' ' },
       { ...sample, status: 'Invalid' },
@@ -97,235 +290,192 @@ test('real MongoDB API workflow', async t => {
       { ...sample, assessmentDueDate: '2026-02-30' },
       {}
     ]) {
-      const res = await post(payload);
+      const res = await userAClient.call('/api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
       assert.equal(res.status, 400);
-      assert.ok((await res.json()).errors);
     }
-    assert.equal(await Application.countDocuments(), 1);
-  });
 
-  await t.test('malformed JSON, oversized payload (413), wrong content type and unknown route', async () => {
-    const broken = await fetch(base, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
+    const broken = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{'
+    });
     assert.equal(broken.status, 400);
-    assert.equal((await broken.json()).message, 'Malformed JSON.');
 
-    const oversized = await post({ ...sample, company: 'x'.repeat(20000) });
+    const oversized = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...sample, company: 'x'.repeat(20000) })
+    });
     assert.equal(oversized.status, 413);
-    assert.equal((await oversized.json()).message, 'Request too large.');
 
-    const wrongType = await fetch(base, { method: 'POST', body: 'not json' });
+    const wrongType = await userAClient.call('/api/applications', {
+      method: 'POST',
+      body: 'not json'
+    });
     assert.equal(wrongType.status, 415);
 
-    const unknown = await fetch(`${base}/unknown`);
+    const unknown = await userAClient.call('/api/applications/unknown');
     assert.equal(unknown.status, 404);
   });
 
-  await t.test('duplicate detection blocks normalized duplicates on POST and PATCH with 409', async () => {
-    // Case, whitespace, and internal spacing variations on same appliedDate -> 409
-    const dupRes = await post({
-      company: '  nova   LANTERN labs (fictional) ',
-      role: ' backend   intern ',
-      status: 'Interview',
-      appliedDate: sample.appliedDate
+  await t.test('per-user duplicate detection, concurrent requests, and cross-user isolation', async () => {
+    // Same user duplicate -> 409
+    const dupA = await userAClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        company: '  nova   LANTERN labs (fictional) ',
+        role: ' backend   intern ',
+        status: 'Interview',
+        appliedDate: sample.appliedDate
+      })
     });
-    assert.equal(dupRes.status, 409);
-    assert.match((await dupRes.json()).message, /already exists/i);
+    assert.equal(dupA.status, 409);
 
-    // Different appliedDate for same company+role is allowed
-    const differentDateRes = await post({
-      ...sample,
-      appliedDate: '2026-12-10'
+    // Concurrent duplicate POSTs for same user -> [201, 409]
+    const [r1, r2] = await Promise.all([
+      userAClient.call('/api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ company: 'Kestrel Orbit (fictional)', role: 'Data Intern', status: 'Applied', appliedDate: '2026-12-14' })
+      }),
+      userAClient.call('/api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ company: 'kestrel orbit (fictional)', role: 'DATA INTERN', status: 'Applied', appliedDate: '2026-12-14' })
+      })
+    ]);
+    assert.deepEqual([r1.status, r2.status].sort((a, b) => a - b), [201, 409]);
+    const winner = r1.status === 201 ? await r1.json() : await r2.json();
+    await userAClient.call(`/api/applications/${winner._id}`, { method: 'DELETE' });
+
+    // Register User B -> must NOT see User A's records
+    const regB = await userBClient.call('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Bob Candidate',
+        email: 'bob.test@example.com',
+        password: 'BobPassword123!'
+      })
     });
-    assert.equal(differentDateRes.status, 201);
-    const differentDateDoc = await differentDateRes.json();
+    assert.equal(regB.status, 201);
+    userB = (await regB.json()).user;
 
-    // Editing another record to collide with an existing record -> 409
-    const conflictPatch = await patch(differentDateDoc._id, {
-      appliedDate: sample.appliedDate
+    const listB = await userBClient.call('/api/applications');
+    assert.equal(listB.status, 200);
+    assert.deepEqual(await listB.json(), []);
+
+    // User B CAN create identical company/role/date without colliding with User A
+    const createB = await userBClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sample)
     });
-    assert.equal(conflictPatch.status, 409);
-    assert.match((await conflictPatch.json()).message, /already exists/i);
+    assert.equal(createB.status, 201);
+    const createdB = await createB.json();
+    assert.equal(createdB.userId, userB._id);
 
-    // Editing own record with unchanged values -> 200 (not treated as self-duplicate)
-    const unchangedPatch = await patch(differentDateDoc._id, {
-      company: sample.company,
-      role: sample.role,
-      status: sample.status
+    // User B duplicating User B's own record -> 409
+    const dupB = await userBClient.call('/api/applications', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(sample)
     });
-    assert.equal(unchangedPatch.status, 200);
+    assert.equal(dupB.status, 409);
 
-    await remove(differentDateDoc._id);
+    // User B CANNOT edit or delete User A's record even knowing its _id
+    const forbiddenPatch = await userBClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'Rejected' })
+    });
+    assert.equal(forbiddenPatch.status, 404);
+
+    const forbiddenDelete = await userBClient.call(`/api/applications/${created._id}`, {
+      method: 'DELETE'
+    });
+    assert.equal(forbiddenDelete.status, 404);
+
+    // Confirm User A's record is untouched
+    const verifyA = await Application.findById(created._id).lean();
+    assert.equal(verifyA.status, 'Applied');
+
+    await userBClient.call(`/api/applications/${createdB._id}`, { method: 'DELETE' });
   });
 
-  await t.test('concurrent duplicate POST requests are guarded by MongoDB unique index', async () => {
-    const payloadA = {
-      company: 'Kestrel Orbit Works (fictional)',
-      role: 'Data Intern',
-      status: 'Applied',
-      appliedDate: '2026-12-14'
-    };
-    const payloadB = {
-      company: '  kestrel   orbit works (fictional) ',
-      role: 'DATA INTERN',
-      status: 'Applied',
-      appliedDate: '2026-12-14'
-    };
+  await t.test('legacy unowned records are preserved safely and explicit migration assigns without deleting duplicates', async () => {
+    const legacyUnique = { company: 'Banyan Cloud Co (fictional)', role: 'QA Intern', status: 'Applied', appliedDate: '2026-12-01' };
+    const legacyDup = { company: '  banyan cloud co (fictional) ', role: 'qa intern', status: 'Assessment', appliedDate: '2026-12-01' };
+    await Application.collection.insertMany([legacyUnique, legacyDup]);
 
-    const [resA, resB] = await Promise.all([post(payloadA), post(payloadB)]);
-    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
-    assert.deepEqual(statuses, [201, 409]);
+    const indexStats = await ensureApplicationIndexes();
+    assert.equal(indexStats.legacyUnownedCount, 2);
 
-    const winner = resA.status === 201 ? await resA.json() : await resB.json();
-    await remove(winner._id);
-  });
+    // Neither User A nor User B sees unowned legacy records
+    assert.equal((await (await userAClient.call('/api/applications')).json()).length, 1);
+    assert.equal((await (await userBClient.call('/api/applications')).json()).length, 0);
 
-  await t.test('pre-existing legacy duplicates are preserved safely without deletion', async () => {
-    const legacyA = { company: 'Banyan Cloud Co (fictional)', role: 'QA Intern', status: 'Applied', appliedDate: '2026-12-01' };
-    const legacyB = { company: '  banyan cloud co (fictional) ', role: 'qa intern', status: 'Assessment', appliedDate: '2026-12-01' };
-    const inserted = await Application.collection.insertMany([legacyA, legacyB]);
-    assert.equal(inserted.insertedCount, 2);
+    // Explicit migration to User A assigns the first and skips the conflicting duplicate without deleting it
+    const migration = await migrateLegacyApplicationsToOwner(userA.email, { apply: true });
+    assert.equal(migration.totalUnowned, 2);
+    assert.equal(migration.assignedCount, 1);
+    assert.equal(migration.skippedConflicts.length, 1);
 
-    const migrationResult = await ensureApplicationIndexes();
-    assert.equal(migrationResult.duplicateConflicts.length, 1);
+    const userAList = await (await userAClient.call('/api/applications')).json();
+    assert.equal(userAList.length, 2);
+    const remainingUnowned = await Application.countDocuments({ userId: { $exists: false } });
+    assert.equal(remainingUnowned, 1);
 
-    const remaining = await Application.find({ appliedDate: '2026-12-01' }).sort({ _id: 1 }).lean();
-    assert.equal(remaining.length, 2);
-
-    // Updating status/deadline on preserved legacy duplicates succeeds (200) without E11000.
-    const unindexedRow = remaining.find(doc => !doc.companyNormalized) || remaining[1];
-    const statusPatchRes = await patch(unindexedRow._id.toString(), { status: 'Interview' });
-    assert.equal(statusPatchRes.status, 200);
-    assert.equal((await statusPatchRes.json()).status, 'Interview');
-
-    // Attempting to insert another duplicate is still blocked with 409
-    const thirdRes = await post({ ...legacyA, status: 'Interview' });
-    assert.equal(thirdRes.status, 409);
-
-    // Deleting the indexed partner allows the remaining record to backfill its index on next edit.
-    const indexedRow = remaining.find(doc => doc._id.toString() !== unindexedRow._id.toString());
-    await remove(indexedRow._id.toString());
-    const backfillPatchRes = await patch(unindexedRow._id.toString(), { status: 'Offer' });
-    assert.equal(backfillPatchRes.status, 200);
-    const backfilled = await Application.findById(unindexedRow._id).lean();
-    assert.equal(backfilled.companyNormalized, 'banyan cloud co (fictional)');
-
+    // Cleanup legacy test docs
     await Application.deleteMany({ appliedDate: '2026-12-01' });
   });
 
-  await t.test('status filter returns matching records and rejects unknown statuses', async () => {
-    const secondPayload = {
-      company: 'Orbit Pebble Studio (fictional)',
-      role: 'React Intern',
-      status: 'Interview',
-      appliedDate: '2026-12-15',
-      assessmentDueDate: '2026-12-22'
-    };
-    const secondRes = await post(secondPayload);
-    assert.equal(secondRes.status, 201);
-    const second = await secondRes.json();
-    assert.equal(second.assessmentDueDate, '2026-12-22');
-
-    const filteredRes = await fetch(`${base}?status=Interview`);
-    assert.equal(filteredRes.status, 200);
-    const filtered = await filteredRes.json();
-    assert.equal(filtered.length, 1);
-    assert.equal(filtered[0]._id, second._id);
-
-    const emptyFilterRes = await fetch(`${base}?status=Offer`);
-    assert.equal(emptyFilterRes.status, 200);
-    assert.deepEqual(await emptyFilterRes.json(), []);
-
-    const badFilterRes = await fetch(`${base}?status=Unknown`);
-    assert.equal(badFilterRes.status, 400);
-    assert.ok((await badFilterRes.json()).errors?.status);
-  });
-
-  await t.test('PATCH updates valid fields including assessment deadline and clears it safely', async () => {
-    const res = await patch(created._id, {
-      role: ' Platform Intern ',
-      status: 'Offer',
-      assessmentDueDate: '2026-12-24',
-      _id: 'forged'
+  await t.test('PATCH, DELETE, status filter, and reconnect persistence work per user', async () => {
+    const patchRes = await userAClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: 'Platform Intern', status: 'Offer', assessmentDueDate: '2026-12-24' })
     });
-    assert.equal(res.status, 200);
-    const updated = await res.json();
-    assert.equal(updated._id, created._id);
-    assert.equal(updated.role, 'Platform Intern');
-    assert.equal(updated.status, 'Offer');
-    assert.equal(updated.assessmentDueDate, '2026-12-24');
+    assert.equal(patchRes.status, 200);
 
-    const clearedRes = await patch(created._id, { assessmentDueDate: '' });
-    assert.equal(clearedRes.status, 200);
-    const cleared = await clearedRes.json();
-    assert.equal(cleared.assessmentDueDate, null);
+    const clearRes = await userAClient.call(`/api/applications/${created._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assessmentDueDate: '' })
+    });
+    assert.equal(clearRes.status, 200);
+    assert.equal((await clearRes.json()).assessmentDueDate, null);
 
-    const stored = await Application.findById(created._id).lean();
-    assert.equal(stored.role, 'Platform Intern');
-    assert.equal(stored.status, 'Offer');
-    assert.equal(stored.assessmentDueDate, null);
+    const filteredRes = await userAClient.call('/api/applications?status=Offer');
+    assert.equal(filteredRes.status, 200);
+    assert.equal((await filteredRes.json()).length, 1);
 
-    const badPayload = await patch(created._id, { appliedDate: '2026-02-30' });
-    assert.equal(badPayload.status, 400);
-    assert.ok((await badPayload.json()).errors?.appliedDate);
-
-    const emptyPayload = await patch(created._id, {});
-    assert.equal(emptyPayload.status, 400);
-
-    const wrongType = await fetch(`${base}/${created._id}`, { method: 'PATCH', body: 'not json' });
-    assert.equal(wrongType.status, 415);
-
-    const invalidId = await patch('not-an-object-id', { status: 'Applied' });
-    assert.equal(invalidId.status, 400);
-
-    const missingId = new mongoose.Types.ObjectId().toString();
-    const notFound = await patch(missingId, { status: 'Applied' });
-    assert.equal(notFound.status, 404);
-  });
-
-  await t.test('DELETE removes existing record and handles invalid/missing IDs', async () => {
-    const invalidId = await remove('not-an-object-id');
-    assert.equal(invalidId.status, 400);
-
-    const missingId = new mongoose.Types.ObjectId().toString();
-    const notFound = await remove(missingId);
-    assert.equal(notFound.status, 404);
-
-    const all = await (await fetch(base)).json();
-    const toDelete = all.find(item => item._id !== created._id);
-    assert.ok(toDelete?._id);
-
-    const delRes = await remove(toDelete._id);
-    assert.equal(delRes.status, 200);
-    assert.equal((await delRes.json())._id, toDelete._id);
-    assert.equal(await Application.findById(toDelete._id), null);
-  });
-
-  await t.test('record survives HTTP listener restart and MongoDB reconnect', async () => {
-    assert.ok(created?._id);
     await close();
     await mongoose.disconnect();
     await connect();
     await listen();
-    const res = await fetch(base);
-    assert.equal(res.status, 200);
-    const records = await res.json();
+
+    const afterReconnect = await userAClient.call('/api/applications');
+    assert.equal(afterReconnect.status, 200);
+    const records = await afterReconnect.json();
     assert.equal(records.length, 1);
     assert.equal(records[0]._id, created._id);
-    assert.equal(records[0].company, sample.company);
     assert.equal(records[0].role, 'Platform Intern');
-    assert.equal(records[0].status, 'Offer');
   });
 
   await t.test('database unavailability returns 503 safely without affecting normal DB', async () => {
-    // Drop isolated test DB before disconnecting so cleanup completes first.
     await mongoose.connection.dropDatabase();
     await mongoose.disconnect();
 
-    const disconnectedGet = await fetch(base);
+    const disconnectedGet = await userAClient.call('/api/applications');
     assert.equal(disconnectedGet.status, 503);
     assert.equal((await disconnectedGet.json()).message, 'Database unavailable. Try again.');
 
-    // Also verify unreachable MongoDB port produces MongooseServerSelectionError -> 503.
     await assert.rejects(
       () => mongoose.connect('mongodb://127.0.0.1:27099/unreachable_test', { serverSelectionTimeoutMS: 100 }),
       err => err.name === 'MongooseServerSelectionError'

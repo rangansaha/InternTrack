@@ -48,6 +48,16 @@ Note on verification scope: Automated tests and build below were executed by the
 - **Client unit & React workflow tests (`cd client; npm.cmd test`):** **16 passed, 0 failed** (`tests/api.test.js` 4, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 3; `2598.2ms`; adds HTTP `204` + `AbortSignal` tests, mutation-success + refresh-failure recovery tests for create/edit/delete + stale dashboard labeling, and deferred-promise overlapping `load()` race tests).
 - **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 34 modules, `935ms`).
 
+## Milestone 5 verification (2026-12-16, local Windows 11)
+
+Note on verification scope: Automated tests, build, and live `/api/auth/me` check below were executed by the coding agent (Antigravity). Interactive Chrome visual checks and screenshots remain pending personal execution.
+
+- **Server validation unit tests (`cd server; npm.cmd test`):** **15 passed, 0 failed** (`tests/validation.test.js`, `129.6ms`; adds `validateRegister` 8–72 UTF-8 byte password/email/name tests and `validateLogin` tests).
+- **Server real MongoDB auth & isolation API tests (`cd server; npm.cmd run test:api`):** **13 passed, 0 failed** (`tests/api.test.js`, `2229.6ms`; uses isolated `interntrack_test_...` database and verifies `401` unauthenticated access, registration validation + bcrypt hashing + `HttpOnly`/`SameSite=Lax` cookies + duplicate email `409`, `/api/auth/me` restoration + invalid/expired JWT `401`, CSRF-protected logout + generic `401` invalid login, rate limiting `429`, CSRF `403` on mutations, per-user duplicate `409` + concurrency `201`+`409`, cross-user isolation `404` on `PATCH`/`DELETE`, safe preservation & explicit migration of legacy unowned records, reconnect persistence, and `503` DB unavailability).
+- **Client unit & React auth workflow tests (`cd client; npm.cmd test`):** **18 passed, 0 failed** (`tests/api.test.js` 5, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 4; `2693.7ms`; verifies auth API wrappers + CSRF header attachment, registration/login validation, password visibility toggle, session restoration, logout state cleanup, user-isolated dashboard & CSV export, and isolation of stale pending fetches across logout/user switch).
+- **Client production build (`cd client; npm.cmd run build`):** **Succeeded** (`vite v7.3.8`, 35 modules, `867ms`).
+- **Live dev server auth probe (`GET http://127.0.0.1:5173/api/auth/me`):** Returned `401` confirming running backend serves M5 auth routes.
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.
