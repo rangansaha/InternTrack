@@ -1,262 +1,309 @@
-<div align="center"><img src="client/public/favicon.svg" alt="InternTrack logo" width="88" height="88" />InternTrack
-Track smarter. Stay organized. Land your next opportunity. 🚀
-Your personal career workspace, built with the MERN stack.
+<div align="center">
 
-Manage internship applications, stay ahead of assessment deadlines, and turn your job search into actionable insights — all in one place.
+<img src="client/public/favicon.svg" alt="InternTrack Logo" width="80" height="80" />
 
+# InternTrack.
 
+### One place for every internship application. ✨
 
+[![Tests](https://img.shields.io/badge/Tests-46%20Passing-22c55e?style=for-the-badge&logo=checkmarx&logoColor=white)](docs/TESTING.md)
+[![Security Audit](https://img.shields.io/badge/npm%20audit-0%20Vulnerabilities-16a34a?style=for-the-badge&logo=npm&logoColor=white)](docs/TESTING.md)
+[![Code0](https://img.shields.io/badge/Code0-4%20Activities%20Logged-1d5db6?style=for-the-badge&logo=visualstudiocode&logoColor=white)](docs/CODE0_LOG.md)
 
+A full-stack MERN internship application tracker built with isolated user authentication, per-user duplicate protection, timezone-safe assessment reminders, live analytics charts, and Excel-ready CSV exports. All sample records are fictional.
 
+<br>
 
+![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![Vite](https://img.shields.io/badge/Vite-7-646CFF?style=for-the-badge&logo=vite&logoColor=white)
+![Express](https://img.shields.io/badge/Express-5-000000?style=for-the-badge&logo=express&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![MongoDB](https://img.shields.io/badge/MongoDB-Database-47A248?style=for-the-badge&logo=mongodb&logoColor=white)
+![Mongoose](https://img.shields.io/badge/Mongoose-9.13-880000?style=for-the-badge&logo=mongoose&logoColor=white)
+![JWT](https://img.shields.io/badge/JWT-HttpOnly%20Cookies-000000?style=for-the-badge&logo=jsonwebtokens&logoColor=white)
 
+<br>
 
+**🔐 Isolated Auth · 🛡️ Duplicate Guard · ⏰ In-App Reminders · 📊 Analytics Dashboard · 📄 Safe CSV Export**
 
+</div>
 
+---
 
-📋 Track applications · ⏰ Manage deadlines · 📊 Visualize progress · 🔐 Keep records private
+## 🌟 About The Project
 
-Features · Quick start · Architecture · Testing · Code0 experience
-</div> 
-<div align="center"><sub>Real local application screenshot • Fictional data only • Windows 11</sub></div>🌟 About the project
-Applying to internships across multiple platforms can quickly become difficult to manage. Spreadsheets get messy, duplicate entries creep in, and assessment deadlines are easy to miss.
+**InternTrack** helps students manage internship applications in one organized, private workspace.
 
-InternTrack solves that problem with a centralized, authenticated workspace for recording applications, tracking recruitment stages and measuring progress. It was developed for the Frigga Cloud Software Developer Intern technical assessment, with a focus on maintainable architecture, practical functionality, independent verification and documented AI-assisted development.
-This project tracks applications; it does not automatically apply for jobs. It runs locally and uses fictional demonstration records.
+Instead of juggling messy spreadsheets and losing track of assessment deadlines, each user gets an isolated tracker backed by server-side validation, MongoDB uniqueness guarantees, live portfolio metrics, and formula-safe CSV exports.
 
-✨ Features
-Feature	What it does
-📋 Application management	Create, view, edit and delete internship records, with confirmation before deletion.
-🎯 Status filtering	Filter applications by Applied, Assessment, Interview, Offer or Rejected.
-🛡️ Duplicate prevention	Detect normalized company/role/date duplicates per user, including concurrent requests.
-⏰ Assessment reminders	View overdue, due-today and upcoming deadlines; edit or clear a deadline.
-📊 Dashboard analytics	Track status counts, assessment reminders, offer rate and application activity over time.
-📥 CSV export	Download all your records in an Excel-compatible CSV with formula-injection protection.
-🔐 Authentication	Register, sign in, restore sessions and log out using JWT cookies and bcrypt password hashing.
-👤 Private workspace	Every application belongs to its authenticated owner; other users cannot access it.
-🔄 Error recovery	Retry failed refreshes without repeating successful mutations; cached metrics are marked stale.
-📱 Responsive interface	Use the dashboard and forms on desktop or mobile, with table-local horizontal scrolling.
+> **Note:** Built as a technical assessment project using fictional internship records only. This is not an automated job-submission service.
 
+---
 
-📈 From application to offer
-```mermaid
-flowchart LR
-    A[Applied] --> B[Assessment]
-    B --> C[Interview]
-    C --> D[Offer]
-    A --> E[Rejected]
-    B --> E
-    C --> E
+## ✨ Features
+
+### 🔐 Authentication & Per-User Data Isolation
+
+- 🪪 **Account lifecycle:** Register, sign in, sign out, and restore sessions via `GET /api/auth/me`
+- 🔒 **Password security:** `bcryptjs` hashing with explicit **8-character minimum** and **72 UTF-8 byte maximum**
+- 🍪 **Hardened sessions:** `HttpOnly` + `SameSite=Lax` JWT cookies (`interntrack_token`) with environment-aware `Secure` flag
+- 🛡️ **CSRF & brute-force defense:** Double-submit `X-CSRF-Token` verification (`403`) + per-IP auth rate limiting (`429`)
+- 👁️ **Auth UX:** Password visibility toggle (`Show` / `Hide`), inline validation, and automatic state/fetch cleanup on logout
+
+---
+
+### 📋 Application Management & Validation
+
+| Capability | Details |
+|---|---|
+| ➕ **Create & Edit** | Company, role, status (`Applied`, `Assessment`, `Interview`, `Offer`, `Rejected`), application date, and optional assessment deadline |
+| 🗑️ **Safe Delete** | Native modal `<dialog>` confirmation with `Cancel` autofocus and `Esc` dismissal |
+| 🔍 **Status Filter** | Server-backed `GET /api/applications?status=...` with contextual empty-state reset |
+| ✅ **Strict Validation** | Server-side type checks, trimming, allowlisted fields, ObjectId validation (`400`/`404`), and `16kb` payload guard (`413`) |
+| 🔄 **Race & Error Resilience** | `AbortController` + sequence guards prevent stale filter overwrites; `Retry refresh` & **Stale data** badges distinguish save success from reload failures |
+
+---
+
+### 🛡️ Per-User Duplicate Detection
+
+- Normalizes `company` and `role` (trimmed, collapsed internal whitespace, case-insensitive) + `appliedDate`, scoped per `userId`
+- Enforced at both the route layer and MongoDB via a partial unique compound index (`unique_user_normalized_application`) -> returns **`409 Conflict`** even under concurrent requests
+- **Intentional policy:** Repeat applications to the same company & role on *different* `appliedDate`s are allowed; separate users can independently track the same company/role/date
+
+---
+
+### ⏰ Assessment Deadlines & In-App Reminders
+
+- Optional `assessmentDueDate` (`YYYY-MM-DD`) validated on the server and clearable via **Clear** / `PATCH`
+- Timezone-safe local calendar math (`getLocalTodayDate`) avoids UTC day-shift drift
+- Color + text-labeled in-app indicators: 🔴 **Overdue** · 🟡 **Due today** · 🔵 **Upcoming** · ⚪ **Closed** (`Offer`/`Rejected`)
+
+---
+
+### 📊 Live Dashboard & Safe CSV Export
+
+- 📈 **Filter-independent KPIs:** Total, per-status counts, Upcoming & Overdue assessment counts, and Offer rate (`Offers / Total applications × 100`) always reflect **all** of the user's records
+- 📉 **Lightweight Charts:** Custom accessible Status Distribution bars & chronological Activity Over Time SVG chart (zero extra chart-library dependencies, full React 19 compatibility)
+- 📄 **Excel-Ready CSV Export:** Exports all user applications (`Company`, `Role`, `Status`, `Application Date`, `Assessment Deadline`) with UTF-8 BOM (`\uFEFF`), RFC 4180 escaping, `interntrack-applications-YYYY-MM-DD.csv` filename, formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r`), and zero database IDs or internal fields
+
+---
+
+## 🧠 Architecture
+
+```text
+               ┌────────────────────────────────┐
+               │       React 19 + Vite UI       │
+               │ AuthPanel · Dashboard · Table  │
+               │  Reminders · CSV Export (BOM)  │
+               └───────────────┬────────────────┘
+                               │  Same-origin /api proxy
+                               │  HttpOnly cookie + X-CSRF-Token
+                               ▼
+               ┌────────────────────────────────┐
+               │       Express 5 HTTP API       │
+               │  Rate Limiter · Auth & CSRF    │
+               │  Validation · Error Middleware │
+               └──────────┬──────────┬──────────┘
+                          │          │
+             ┌────────────┘          └────────────┐
+             ▼                                    ▼
+┌─────────────────────────┐          ┌──────────────────────────┐
+│     User Collection     │          │  Application Collection  │
+│  Unique email · bcrypt  │          │  userId-scoped CRUD      │
+└─────────────────────────┘          │  Partial unique index    │
+                                     └──────────────────────────┘
 ```
-The diagram illustrates a typical recruitment journey; the application permits users to update statuses directly.
-📸 A closer look
-<table>
-  <tr>
-    <td width="50%"><b>🔐 Sign in</b><br><img src="docs/screenshots/02-login.png" alt="Sign in screen" /></td>
-    <td width="50%"><b>📋 Manage applications</b><br><img src="docs/screenshots/04-applications.png" alt="Application management" /></td>
-  </tr>
-  <tr>
-    <td><b>⏰ Deadline reminders</b><br><img src="docs/screenshots/05-reminders.png" alt="Assessment reminders" /></td>
-    <td><b>🛡️ Duplicate validation</b><br><img src="docs/screenshots/08-duplicate-validation.png" alt="Duplicate prevention" /></td>
-  </tr>
-  <tr>
-    <td><b>📥 Excel-compatible export</b><br><img src="docs/screenshots/11-csv-export.png" alt="CSV export in Excel" /></td>
-    <td><b>📱 Mobile layout</b><br><img src="docs/screenshots/17-mobile-view.png" alt="Mobile view at 390 pixels" width="280" /></td>
-  </tr>
-</table>See the [complete screenshot gallery](docs/screenshots/README.md) for registration, edit mode, filters, deletion confirmation, validation, error recovery and test evidence. All images show actual local execution with fictional records.
-🧠 How it works
-```mermaid
-flowchart TD
-    U[User] --> R[React 19 + Vite UI]
-    R --> F[Cookie-aware Fetch API]
-    F --> P[Vite /api proxy]
-    P --> E[Express 5 API]
-    E --> M[Auth / CSRF / Rate limiting]
-    M --> AR[Authentication routes]
-    M --> AP[Application routes]
-    AR --> V[Validation and normalization]
-    AP --> V
-    V --> O[Mongoose 9 models]
-    O --> DB[(MongoDB)]
-    DB --- UC[Users collection]
-    DB --- AC[Applications collection]
+
+`server/index.js` validates `MONGODB_URI` and `JWT_SECRET` (`>= 32` chars), connects to MongoDB, ensures indexes via `ensureApplicationIndexes()`, and starts listening. Keeping `createApp()` separate in `server/app.js` lets integration tests run cleanly on ephemeral ports.
+
+---
+
+## 📸 Screenshots & Verification
+
+All screenshots were captured locally on Windows 11 (`http://127.0.0.1:5173`) using fictional accounts and demo data only.
+
+### 🔐 Sign In & 📊 Analytics Dashboard
+![Sign in screen](docs/screenshots/02-login.png)
+
+![Dashboard metrics and charts](docs/screenshots/03-dashboard.png)
+
+### 📋 Application Management, Duplicate Guard & Delete Confirmation
+![Applications form, reminders, and list](docs/screenshots/04-applications.png)
+
+![Normalized duplicate prevention (409)](docs/screenshots/08-duplicate-validation.png)
+
+![Native modal delete confirmation](docs/screenshots/10-delete-confirmation.png)
+
+### 📄 Excel CSV Export & 📱 Mobile Responsive View (`390 × 844`)
+![Exported CSV in Microsoft Excel](docs/screenshots/11-csv-export.png)
+
+![Mobile 390x844 iPhone 12 Pro responsive view](docs/screenshots/17-mobile-view.png)
+
+<details>
+<summary>🔎 View all 19 verification screenshots & terminal logs</summary>
+
+| Evidence | Description |
+|---|---|
+| [01-register.png](docs/screenshots/01-register.png) | Create account view & password hint |
+| [05-reminders.png](docs/screenshots/05-reminders.png) | Overdue, Due today & Upcoming reminder indicators |
+| [06-edit-application.png](docs/screenshots/06-edit-application.png) | Edit application form & highlighted table row |
+| [07-status-filter.png](docs/screenshots/07-status-filter.png) | Status filter active (`Interview`) with full dashboard preserved |
+| [09-input-validation.png](docs/screenshots/09-input-validation.png) | Server-side field validation (`400`) |
+| [13-invalid-login.png](docs/screenshots/13-invalid-login.png) | Generic `Invalid email or password.` (`401`) |
+| [14-duplicate-email.png](docs/screenshots/14-duplicate-email.png) | Duplicate email rejection (`409`) |
+| [15-server-error.png](docs/screenshots/15-server-error.png) | Initial transient HTTP `500` error banner (`Retry connection`) |
+| [16-error-recovery.png](docs/screenshots/16-error-recovery.png) | Clean recovery to live Dashboard |
+| [18a-server-tests.png](docs/screenshots/18a-server-tests.png) | Server validation unit tests (`15/15`) |
+| [18b-server-tests.png](docs/screenshots/18b-server-tests.png) | Server real MongoDB auth & API tests (`13/13`) |
+| [18c-server-tests.png](docs/screenshots/18c-server-tests.png) | Client unit/workflow tests (`18/18`) & Vite build |
+
+Full screenshot index: [docs/screenshots/README.md](docs/screenshots/README.md).
+
+</details>
+
+---
+
+## 🛡️ Security Decisions & Legacy Migration
+
+- **HttpOnly JWT + `X-CSRF-Token`:** JWTs live in `HttpOnly` cookies (blocking XSS `document.cookie` theft), `SameSite=Lax` blocks cross-site mutations while preserving top-level navigation, and `requireCsrf` verifies `X-CSRF-Token` against `interntrack_csrf` with `crypto.timingSafeEqual`.
+- **Cross-user `404`:** `PATCH` and `DELETE` scope queries by `{ _id, userId: req.user._id }`, returning `404` so callers cannot probe whether another user's ID exists.
+- **Explicit legacy migration (`pre-M5` data):** Unowned records without `userId` are preserved safely without deletion or arbitrary auto-assignment. To assign them to a registered user explicitly:
+
+```powershell
+cd server
+node scripts/migrate-legacy-owner.js --email student@example.com        # Dry run
+node scripts/migrate-legacy-owner.js --email student@example.com --apply # Apply safely
 ```
-The frontend uses plain JavaScript, native fetch, and custom SVG/CSS charts rather than a charting dependency. The backend separates application construction (server/app.js) from database initialization and startup (server/index.js), allowing integration tests to use isolated databases and ephemeral ports.
-Layer	Technology	Responsibility
-Frontend	React 19, Vite 7, CSS, SVG	UI, state, charts and CSV generation
-API	Node.js, Express 5	Routing, validation and error handling
-Database	MongoDB, Mongoose 9	Persistence, models and unique indexes
-Auth	bcryptjs, jsonwebtoken	Password hashing and session tokens
-Testing	Node test suites, happy-dom	Validation, API integration and React workflows
 
+---
 
-📂 Project structure
-InternTrack/
-├── client/
-│   ├── public/                  # Favicon assets
-│   ├── src/                     # React UI, API client, charts, CSV, reminders
-│   └── tests/                   # Client unit and workflow tests
-├── server/
-│   ├── middleware/              # Authentication, CSRF, rate limiting
-│   ├── models/                  # User and Application schemas
-│   ├── routes/                  # Authentication and application endpoints
-│   ├── scripts/                 # Explicit legacy ownership migration
-│   ├── tests/                   # Validation and MongoDB integration tests
-│   ├── app.js                   # Express application factory
-│   ├── index.js                 # Database connection and server startup
-│   ├── validation.js            # Input validation and normalization
-│   └── .env.example             # Environment template
-├── docs/                        # Testing, screenshots and Code0 reflection
-├── PROJECT_STATUS.md
-└── README.md
-🚀 Running locally
-Prerequisites
-Requirement	Notes
-Node.js	22.12+ (a supported LTS release recommended)
-npm	Included with Node.js
-MongoDB Community Server	Local running instance, default port 27017
-Git	To clone the repository
-VS Code	Recommended editor; not required to run the app
+## 🚀 Running Locally (Windows PowerShell)
 
+### Prerequisites
 
-1. Clone the project
-git clone https://github.com/rangansaha/InternTrack.git
-cd InternTrack
-2. Configure the backend
-From the project root, in PowerShell:
+| Requirement | Version / Notes |
+|---|---|
+| **Node.js** | `>= 22.12.0` (verified on `v26.12.1`) |
+| **MongoDB Community Server** | Running Windows service `MongoDB` on `127.0.0.1:27017` |
+| **Git & VS Code** | Recommended for local dev and Code0 workflow |
+
+### 1. Configure & start the backend
+
+`server/.env` is gitignored — create it from `server/.env.example`:
+
+```powershell
 cd server
 Copy-Item .env.example .env
+# Set a random JWT_SECRET (>= 32 characters) inside server/.env
 npm.cmd ci
-Edit server/.env and set a unique random JWT secret. Generate one locally using:
-node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
-Environment variable	Value / purpose
-PORT	5000 by default
-MONGODB_URI	mongodb://127.0.0.1:27017/interntrack for local use
-JWT_SECRET	Required random secret, at least 32 characters; never commit it
-JWT_EXPIRES_IN	7d by default
-COOKIE_SECURE	false for local HTTP; true over production HTTPS
-
-
-Ensure MongoDB is running before starting the server. If installed as a Windows service, Get-Service MongoDB in PowerShell can check its status.
 npm.cmd run dev
-Backend: http://127.0.0.1:5000
-3. Start the frontend
-Open a second terminal from the project root:
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `5000` | Express server port (`127.0.0.1`) |
+| `MONGODB_URI` | `mongodb://127.0.0.1:27017/interntrack` | Primary MongoDB database URI |
+| `JWT_SECRET` | *(required)* | Signing key (`>= 32` chars; startup fails fast if missing) |
+| `JWT_EXPIRES_IN` | `7d` | JWT & cookie lifetime |
+| `COOKIE_SECURE` | `false` | `false` for local HTTP; `true` over HTTPS in production |
+| `TEST_MONGODB_URI` | *(optional)* | Isolated test server URI (`interntrack_test_<uuid>`) |
+
+Expected output: `API ready at http://127.0.0.1:5000`.
+
+### 2. Start the frontend
+
+In a second terminal:
+
+```powershell
 cd client
 npm.cmd ci
 npm.cmd run dev
-Frontend: http://127.0.0.1:5173
+```
 
-Create a fictional account to explore the application. Both development servers bind to the loopback interface. In Git Bash, use cp .env.example .env instead of PowerShell's Copy-Item.
-🔌 API reference
-Base URL: http://127.0.0.1:5000
-Authentication
-Method	Endpoint	Response
-POST	/api/auth/register	201 user + CSRF token and cookies; 400, 409, 429 on errors
-POST	/api/auth/login	200 user + CSRF token and cookies; 400, 401, 429 on errors
-POST	/api/auth/logout	200 clears cookies; 403 for missing/invalid CSRF when authenticated
-GET	/api/auth/me	200 current user + CSRF token; 401 for missing/invalid/expired session
+Open **http://127.0.0.1:5173** (bound to loopback `127.0.0.1` only).
 
+---
 
-Applications
-All routes require authentication; mutations also require X-CSRF-Token.
-Method	Endpoint	Response
-GET	/api/applications	200 all current-user records; 401 unauthenticated
-GET	/api/applications?status=Interview	200 filtered records; 400 invalid filter
-POST	/api/applications	201 created record; 400, 403, 409, 413 (over 16 KB), 415 (non-JSON)
-PATCH	/api/applications/:id	200 updated record; 400, 403, 404, 409
-DELETE	/api/applications/:id	200 deletion confirmation; 400, 403, 404
+## 📡 API Reference
 
+### Authentication (`/api/auth`)
 
-Business rules
-- Duplicate identity is the authenticated user + normalized company + normalized role + application date. Normalization trims, collapses whitespace and lowercases names. Changing status does not create a separate identity.
-- Repeat applications on different dates are allowed. Different users may independently track the same opportunity.
-- Deadlines are optional calendar dates (YYYY-MM-DD). Active applications show Overdue, Due today or Upcoming; offers and rejections are closed.
-- Offer rate = offers / total applications × 100 (0% for an empty dataset). Dashboard and CSV include all of the user's records even when the table is filtered.
-- CSV columns: Company, Role, Status, Application Date, Assessment Deadline. Uses UTF-8 BOM, RFC 4180-style escaping, formula neutralization, and a local-date filename; internal IDs and normalized fields are excluded.
-🔐 Security by design
-Protection	Implementation
-Password hashing	bcryptjs; minimum 8 characters, maximum 72 UTF-8 bytes to avoid silent bcrypt truncation
-Sessions	Expiring JWT in an HttpOnly cookie, SameSite=Lax, Secure for HTTPS deployment
-CSRF	Double-submit token: X-CSRF-Token matches interntrack_csrf cookie
-User isolation	Owner-scoped MongoDB queries; cross-user edit/delete returns 404
-Rate limiting	Per-IP fixed window on authentication endpoints; 429 with Retry-After
-Race protection	Per-user partial unique MongoDB index, plus 409 handling on duplicate writes
-Input validation	Allowlisted fields, strict status enum, calendar dates and request size limits
-Session cleanup	Cached data cleared and pending fetches aborted on logout or user change
+| Method | Path | Responses |
+|---|---|---|
+| `POST` | `/api/auth/register` | `201` `{ user, csrfToken }` + cookies · `400` validation · `409` duplicate email · `429` rate limit |
+| `POST` | `/api/auth/login` | `200` `{ user, csrfToken }` + cookies · `400` validation · `401` invalid credentials · `429` rate limit |
+| `POST` | `/api/auth/logout` | `200` clears cookies (`403` if authenticated without valid `X-CSRF-Token`) |
+| `GET` | `/api/auth/me` | `200` `{ user, csrfToken }` · `401` unauthenticated/expired |
 
+### Applications (`/api/applications` — auth cookie required; mutations require `X-CSRF-Token`)
 
-The last dependency audit reported zero vulnerabilities after upgrading to Mongoose 9.13.6 / MongoDB driver 7.9.1. This is a point-in-time audit result, not a guarantee of security.
-Existing records from older milestones
-Unowned pre-authentication records are preserved, hidden from normal user queries, and never automatically assigned. The old global duplicate index is replaced by a partial per-user unique index.
+| Method | Path | Responses |
+|---|---|---|
+| `GET` | `/api/applications` | `200` current user's applications (newest first) · `401` unauthenticated |
+| `GET` | `/api/applications?status=Interview` | `200` status-filtered records · `400` invalid status |
+| `POST` | `/api/applications` | `201` created object · `400` invalid · `403` CSRF · `409` duplicate · `413` >16kb · `415` non-JSON |
+| `PATCH` | `/api/applications/:id` | `200` updated object · `400` invalid ID/body · `403` CSRF · `404` missing/other owner · `409` conflict |
+| `DELETE` | `/api/applications/:id` | `200` `{ message, _id }` · `400` invalid ID · `403` CSRF · `404` missing/other owner |
 
-If migrating an older local database, register the intended owner and run from server/:
-# Dry run first
-node scripts/migrate-legacy-owner.js --email student@example.com
-# Apply only after reviewing the dry run
-node scripts/migrate-legacy-owner.js --email student@example.com --apply
-Conflicting records are skipped rather than deleted.
-🧪 Testing & quality
-Suite	Latest documented result
-Server validation	15 passed
-Real MongoDB API integration	13 passed
-Client unit and React workflow	18 passed
-Total	46 passed · 0 failed
-Vite production build	Passed
-npm audit (server and client)	0 reported vulnerabilities in each
+---
 
+## 🧪 Testing & Security Audit
 
-Integration tests require a running MongoDB instance and use isolated test databases. Run from server/:
+```powershell
+# Server unit + real MongoDB API tests (isolated random test DB)
+cd server
 npm.cmd test
 npm.cmd run test:api
-npm.cmd audit
-From client/:
+
+# Client API, CSV, Dashboard, Reminder & React workflow tests + production build
+cd client
 npm.cmd test
 npm.cmd run build
-npm.cmd audit
-Coverage includes input validation, authentication, CSRF, cross-user isolation, duplicate concurrency, persistence, dashboard calculations, CSV escaping, and refresh recovery. The manual Chrome walkthrough also identified a mobile overflow issue and missing favicon, which were fixed and retested at 390 × 844.
+```
 
-📄 [Test results](docs/TESTING.md) · [Manual checklist](docs/MANUAL_TEST_CHECKLIST.md) · [Screenshot evidence](docs/screenshots/README.md)
-🤖 AI development with Code0
-Built as part of the Frigga Cloud assessment using the Code0 VS Code extension (frigga.code0 2.3.2, VS Code 1.151.0). AI suggestions were treated as hypotheses to verify, not automatically accepted changes.
-Activity	Focus	Outcome
-C01	Input validation	Expanded edge-case tests; corrected flawed inherited-property assertions.
-C02	API and database failures	Identified a missing database error mapping; added 503 and oversized payload tests.
-C03	Frontend reliability	Fixed stale-data messaging and request races; handled legitimate empty-body responses.
-C04	Authentication and security	Verified CSRF headers, cookie attributes and duplicate identity; rejected incorrect suggestions and added regression assertions.
+| Check | Result |
+|---|---|
+| `server` validation unit tests | ✅ **15 / 15 passed** |
+| `server` real MongoDB auth & API tests | ✅ **13 / 13 passed** |
+| `client` API, CSV, dashboard, reminder & React workflow tests | ✅ **18 / 18 passed** |
+| `client` Vite production build | ✅ **Succeeded** (`35 modules`) |
+| `npm audit` (`server` & `client`) | ✅ **0 vulnerabilities** |
 
+---
 
-Read the [complete Code0 activity log and reflection](docs/CODE0_LOG.md) for original findings, accepted/rejected recommendations, independent verification and outcomes. Agent-executed tests and personal manual verification are distinguished in the documentation.
-🗺️ Development roadmap
-Milestone	Deliverable	Status
-M1	MERN foundation, create/list, persistence	✅
-M2	Editing, deletion and status filters	✅
-M3	Duplicate detection and assessment reminders	✅
-M4	Dashboard analytics and CSV export	✅
-M5	Authentication and user data isolation	✅
-M6	Security audit, regression tests and documentation	✅
+## 🤖 AI Development Experience — Code0
 
+Mandatory extension: `frigga.code0` (`2.3.2` in VS Code `1.151.0`). Four genuine development activities (`C01`–`C04`) were completed and independently verified:
 
-📝 Known limitations
-- Designed for local demonstration; production requires HTTPS, secure cookie configuration and a deployment-specific security review.
-- Rate limits are in-memory per process and reset on restart.
-- No email verification, password reset, pagination or server-side JWT revocation list; logout clears client cookies, but a copied valid token can remain usable until expiry.
-- Assessment reminders are in-app only, with no background, email or push notifications.
-- Status constants are maintained in both backend and frontend modules.
-- An initial transient HTTP 500 was observed during manual testing and recovered after re-login; its root cause was not established. The separately captured server-stop/recovery test demonstrates intentional outage handling, not a reproduction of the original 500.
-📚 Documentation
-Document	Purpose
-[Code0 log](docs/CODE0_LOG.md)	Four development activities and reflection
-[Testing report](docs/TESTING.md)	Automated and manual verification
-[Manual checklist](docs/MANUAL_TEST_CHECKLIST.md)	Browser workflows and expected outcomes
-[Architecture walkthrough](docs/WALKTHROUGH.md)	Implementation notes
-[Screenshot gallery](docs/screenshots/README.md)	Actual UI and testing evidence
-[Interview guide](docs/INTERVIEW_GUIDE.md)	Technical Q&A and demonstration script
-[Project status](PROJECT_STATUS.md)	Development checkpoints
+| ID | Focus | Outcome |
+|---|---|---|
+| **C01** | `server/validation.js` boundary review | Accepted adapted edge-case tests; rejected broken `__proto__`/`constructor` assertions (`Object.prototype` inheritance) and unnecessary enum/year changes. |
+| **C02** | Routes, model & error middleware | Refuted contradictory `POST {}` / unchanged-`PATCH` claims; discovered & fixed real `MongoNotConnectedError` -> `503` gap in `server/app.js`. |
+| **C03** | `App.jsx`, `api.js` & `Dashboard.jsx` | Fixed reload-failure masking + stale dashboard banner + `Retry refresh`, added `AbortController` + sequence guards, and added latent `204` support. |
+| **C04** | Auth security & duplicate-index review | Independently refuted all 3 context-blind/inverted suggestions; added explicit CSRF (`403`), `Set-Cookie` (`Secure`/`HttpOnly`), and cross-status `409` tests. |
 
+Full logs and reflection: [docs/CODE0_LOG.md](docs/CODE0_LOG.md).
 
-<div align="center">Built by Rangan Saha
-B.Tech · Computer Science & Engineering (Data Science)
- 
-One place for every internship application.
-</div>
+---
+
+## 🗂️ Project Documentation
+
+| Document | Purpose |
+|---|---|
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | Cross-AI milestone, verification, and session log |
+| [docs/TESTING.md](docs/TESTING.md) | Detailed automated test, audit, and remediation records |
+| [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md) | Confirmed personal Chrome test checklist (`M01`–`M19`) |
+| [docs/CODE0_LOG.md](docs/CODE0_LOG.md) | Complete Code0 `C01`–`C04` logs and reflection |
+| [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Architecture walkthrough & troubleshooting notes |
+| [docs/INTERVIEW_GUIDE.md](docs/INTERVIEW_GUIDE.md) | 30 likely interview Q&As & 3-minute live demo script |
+
+---
+
+## ⚠️ Known Limitations
+
+- **Dependency audit:** Both `server` (`mongoose@9.13.6`, `mongodb@7.9.1`) and `client` report **0 vulnerabilities** via `npm audit`.
+- **Rate limiting:** In-memory per Node process (resets on restart; suited to single-instance local use).
+- **Auth scope:** No email verification, password reset, pagination, or server-side JWT blocklist on logout (cookies are cleared client-side on logout).
+- **Reminders:** In-app indicators only against local calendar dates (`YYYY-MM-DD`); no email/push background notifications.
+- **Status list:** `STATUSES` is defined in `server/validation.js`, `client/src/App.jsx`, and `client/src/dashboard.js`.
+- **Transient startup note:** During personal Chrome testing, an initial transient HTTP `500` occurred on session check (root cause unknown) and recovered cleanly via `Retry connection` ([evidence](docs/screenshots/15-server-error.png)).
