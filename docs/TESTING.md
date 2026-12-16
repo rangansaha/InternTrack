@@ -89,6 +89,32 @@ Note on verification scope: Executed by the coding agent (Antigravity) on a sepa
   - `cd server; npm.cmd audit`: **0 vulnerabilities** (`found 0 vulnerabilities`).
   - `cd client; npm.cmd audit`: **0 vulnerabilities** (`found 0 vulnerabilities`).
 
+## Mobile responsiveness & favicon fixes (2026-12-16, branch `security/mongodb-driver-remediation`)
+
+Note on verification scope: Root-cause CSS fixes, favicon assets, all 46 automated tests, Vite build, and live favicon HTTP probes were executed by the coding agent (Antigravity). Live Chrome DevTools automated viewport verification was blocked (`DevToolsActivePort` ENOENT), so visual browser verification at `320px`, `390px`, `768px`, and desktop widths remains **Not run / pending personal Chrome verification**.
+
+- **Findings from personal `390 × 844` Chrome test & CSS audit (`client/src/styles.css`):**
+  1. Mobile `.layout` used `grid-template-columns: 1fr` (`minmax(auto, 1fr)`), allowing the `<table>` inside `.table-wrap` to expand the parent `.panel` past the viewport width instead of constraining the panel and scrolling inside `.table-wrap`.
+  2. `.activity-svg` had `min-width: 260px` and grid/flex items (`.panel`, `.kpi-card`, `.chart-card`, `.hero > div`, `.hero-actions`, `.user-nav`, `.date-input-row`, `.password-row`) lacked `min-width: 0`, causing horizontal clipping on narrow screens (`320px`–`390px`).
+  3. `.hero-actions` stayed right-aligned when stacked on mobile and `.user-pill` lacked `overflow-wrap: anywhere`.
+  4. Missing `favicon.ico` caused a `404` in DevTools Network/Console.
+  5. Unauthenticated `GET /api/auth/me` returning `401` on initial load is **expected REST behavior** for a protected session-check endpoint (`requireAuth`); `client/src/api.js` (`getCurrentUser`) catches `401` and returns `null` without errors, and authentication was intentionally kept strict.
+- **Fixes applied:**
+  - Updated `client/src/styles.css` to enforce `minmax(0, 1fr)` on mobile `.layout` and `.charts-grid`, `repeat(2, minmax(0, 1fr))` on mobile `.kpi-grid` (`kpi-wide` spanning `1 / -1`), `min-width: 0` across flex/grid containers and inputs, `width: 100%; max-width: 100%; height: auto` on `.activity-svg` (removing `min-width: 260px`), responsive wrapping on `.hero-actions`, `.user-pill`, `.list-toolbar`, `.filter-group`, and isolated horizontal scrolling on `.table-wrap` (`overflow-x: auto; max-width: 100%`), plus `@media (max-width: 360px)` refinements while preserving desktop styling.
+  - Added `client/public/favicon.svg`, `client/public/favicon.ico`, and `<link rel="icon">` tags in `client/index.html`.
+- **Verification after final CSS/HTML edits:**
+  - `cd server; npm.cmd test`: **15 passed, 0 failed** (`253.7ms`).
+  - `cd server; npm.cmd run test:api`: **13 passed, 0 failed** (`2375.2ms` total suite, `5742.0ms` script).
+  - `cd client; npm.cmd test`: **18 passed, 0 failed** (`6470.8ms`).
+  - `cd client; npm.cmd run build`: **Succeeded** (`vite v7.3.8`, 35 modules, `2.85s`).
+  - Live Vite probes (`http://127.0.0.1:5173`): `/favicon.svg` -> `200 image/svg+xml`; `/favicon.ico` -> `200 image/x-icon`.
+  - **Personal Chrome retest (Rangan Saha, 2026-12-16):** Verified iPhone 12 Pro (`390 × 844`) retest passed cleanly with zero horizontal overflow, clean DevTools console, and loaded InternTrack favicon (`docs/screenshots/17-mobile-view.png`).
+
+## Personal Chrome walkthrough & error-recovery observations (2026-12-16)
+
+- Candidate completed full personal Chrome verification across registration, login, invalid login, duplicate email (`409`), dashboard KPIs & charts, reminders, edit, status filtering, duplicate application (`409`), server validation (`400`), delete confirmation `<dialog>`, Microsoft Excel CSV export, mobile `390 × 844` retest, and local terminal test execution (`docs/screenshots/01-register.png` through `18c-server-tests.png`; see [manual test checklist](MANUAL_TEST_CHECKLIST.md)).
+- **Initial HTTP 500 observation (`15-server-error.png` -> `16-error-recovery.png`):** During personal testing, an initial `Request failed (500). Check the backend.` error appeared on session check with unknown root cause and recovered cleanly upon retrying (`Retry connection`), confirming the resilience of the session-check error/recovery UI.
+
 ## Automated API tests (pending local execution)
 
 Run `npm.cmd run test:api` in `server` after installing dependencies and starting the development MongoDB service. The suite checks empty GET, POST + direct database query, GET after create, invalid payloads without inserts, malformed JSON / wrong content type / unknown route, HTTP listener restart + MongoDB reconnect. Record actual terminal output and failures; don't count the test plan itself as a pass.

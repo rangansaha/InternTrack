@@ -1,52 +1,32 @@
-# Manual Test Checklist & Screenshot Guide
+# Manual Test Checklist & Results
 
-Use this checklist to personally verify InternTrack end-to-end in Google Chrome on Windows 11 before publishing or submitting. Use **fictional data only** (never personal credentials or real emails).
+Personal Chrome verification completed on **2026-12-16** on Windows 11 (`http://127.0.0.1:5173`) using fictional accounts (`Alex Morgan`, `alex@example.com`, `student@example.com`) and fictional internship records only.
 
-## Prerequisites
-
-1. Confirm MongoDB service is running (`Get-Service MongoDB`).
-2. Start backend (`cd server; npm.cmd run dev`) -> `API ready at http://127.0.0.1:5000`.
-3. Start frontend (`cd client; npm.cmd run dev`) -> open `http://127.0.0.1:5173`.
-
----
-
-## Chrome Walkthrough Checklist
+## Verified Results
 
 ### A. Authentication & Session (M5)
-- [ ] **M01 — Auth gate:** Opening `http://127.0.0.1:5173` signed out displays the **Sign in to InternTrack** card (dashboard and applications are hidden).
-- [ ] **M02 — Password toggle:** Click **Show** on the password field; confirm characters become visible and button reads **Hide** (`aria-pressed="true"`).
-- [ ] **M03 — Registration validation:** Switch to **Create account**; submit a 5-character password and verify inline error (`at least 8 characters`).
-- [ ] **M04 — Register User A:** Register fictional user `Alice Candidate` (`alice.demo@example.com`, strong 8+ char password). Confirm header shows `Signed in as Alice Candidate` and Dashboard shows `0` total / `0.0%`.
-- [ ] **M05 — Session restore:** Refresh the page (`F5`); confirm Alice stays signed in via `GET /api/auth/me` (check DevTools Network tab; confirm password hash is never in responses).
-- [ ] **M06 — Duplicate email & bad login:** Log out, try registering `alice.demo@example.com` again (`409` error), try logging in with wrong password (`Invalid email or password.`), then sign back in as Alice.
+- [x] **M01 — Auth gate:** Unauthenticated access to `http://127.0.0.1:5173` rendered the `Sign in to InternTrack` card with dashboard/applications hidden ([02-login.png](screenshots/02-login.png)). *(Note: the single `401` on initial `GET /api/auth/me` is expected REST behavior for an unauthenticated session check.)*
+- [x] **M02 — Password toggle:** Verified **Show** / **Hide** password toggle on auth forms ([01-register.png](screenshots/01-register.png), [02-login.png](screenshots/02-login.png)).
+- [x] **M03 — Registration validation & duplicate email:** Verified registration form and duplicate email rejection (`409` `"An account with this email already exists."`, field error `"Email is already registered."`) ([14-duplicate-email.png](screenshots/14-duplicate-email.png)).
+- [x] **M04 — Register & sign in:** Registered demo account `Alex Morgan` and confirmed header displays `Signed in as Alex Morgan` alongside `Logout` ([03-dashboard.png](screenshots/03-dashboard.png), [16-error-recovery.png](screenshots/16-error-recovery.png)).
+- [x] **M05 — Session restore:** Confirmed session restoration via `GET /api/auth/me` on page load/reload.
+- [x] **M06 — Invalid login error:** Verified generic `Invalid email or password.` alert on bad credentials ([13-invalid-login.png](screenshots/13-invalid-login.png)).
 
 ### B. CRUD, Validation, Filtering & Duplicate Prevention (M1–M3)
-- [ ] **M07 — Create with deadline:** Add `Nova Lantern Labs (fictional)`, `Backend Intern`, `Assessment`, `2026-12-16`, and assessment deadline = **today's local date**. Confirm `Application saved.` appears, Dashboard updates (`Total 1`, `Assessment 1`), and **In-app assessment reminders** shows **Due today**.
-- [ ] **M08 — Overdue & upcoming indicators:** Add `Orbit Pebble Studio (fictional)`, `React Intern`, `Interview`, `2026-12-15`, deadline = **yesterday** -> **Overdue** badge. Add `Kestrel Cloud (fictional)`, `Data Intern`, `Applied`, `2026-12-14`, deadline = **3 days from now** -> **Upcoming** badge.
-- [ ] **M09 — Duplicate detection (`409`):** Try adding `  nova   lantern labs (fictional) `, `BACKEND INTERN`, `Rejected`, `2026-12-16`. Confirm HTTP `409` error banner appears and form keeps your typed values.
-- [ ] **M10 — Repeat application on different date:** Change application date to `2026-12-01` for `Nova Lantern Labs (fictional)` / `Backend Intern` and save -> succeeds (`201`).
-- [ ] **M11 — Edit & clear deadline:** Click **Edit** on a row, change status to `Offer`, click **Clear** next to assessment deadline, and click **Save changes**. Confirm `Application updated.`, `Offer` count updates, Offer rate updates (`Offers / Total × 100`), and deadline resets to `—`.
-- [ ] **M12 — Status filter & Dashboard independence:** Select `Interview` in the Status filter dropdown. Confirm the table shows only `Interview` rows while the Dashboard **Total** and **Offer rate** still reflect **all** of Alice's applications.
-- [ ] **M13 — Delete confirmation dialog:** Click **Delete** -> verify modal opens with **Cancel** focused -> press `Esc` or click **Cancel** (row remains). Click **Delete** -> **Confirm delete** -> row removed and persisted across page reload.
+- [x] **M07 — Create & deadline reminders:** Added fictional records (`Blue Finch Digital`, `Cloud Maple Systems`, `Pixel Grove Technologies`, `Orbit Pebble Studio`, `Nova Lantern Labs`) with optional assessment deadlines ([04-applications.png](screenshots/04-applications.png)).
+- [x] **M08 — Overdue, due today & upcoming indicators:** Verified `Overdue: 1 day overdue`, `Due today: Due today`, and `Upcoming: Due in 2 days` reminder badges and summary banner ([05-reminders.png](screenshots/05-reminders.png)).
+- [x] **M09 — Duplicate detection (`409`):** Submitted normalized duplicate `nova lantern labs` / `backend intern` / `2026-12-12` and confirmed `409` alert `"An application for this company, role, and application date already exists."` while form retained input ([08-duplicate-validation.png](screenshots/08-duplicate-validation.png)).
+- [x] **M10 — Server input validation (`400`):** Submitted empty/whitespace `Company` and verified `"Invalid application."` + `"Enter 1–100 characters."` field message ([09-input-validation.png](screenshots/09-input-validation.png)).
+- [x] **M11 — Edit application:** Loaded `Cloud Maple Systems` into `Edit application` mode (`Save changes`, `Cancel edit`, highlighted table row) and saved updates ([06-edit-application.png](screenshots/06-edit-application.png)).
+- [x] **M12 — Status filter & Dashboard independence:** Filtered table to `Interview` (`2 matching "Interview" (5 total) · newest first`) while Dashboard continued displaying all `5` applications ([07-status-filter.png](screenshots/07-status-filter.png), [03-dashboard.png](screenshots/03-dashboard.png)).
+- [x] **M13 — Delete confirmation dialog:** Opened native `<dialog>` confirmation modal for `Blue Finch Digital` (`Cancel` / `Confirm delete`) and deleted record cleanly ([10-delete-confirmation.png](screenshots/10-delete-confirmation.png), reflected by count drop from `5` to `4` in [16-error-recovery.png](screenshots/16-error-recovery.png)).
 
-### C. CSV Export & User Isolation (M4–M5)
-- [ ] **M14 — CSV export:** With `Interview` filter active, click **Export CSV**. Confirm downloaded filename is `interntrack-applications-YYYY-MM-DD.csv` and verify it contains **all** of Alice's applications (not just filtered rows), with **no** `_id` or normalized columns.
-- [ ] **M15 — Formula-injection & Excel test:** Create a fictional record named `=SUM(1,2), "Labs"`, export CSV, and open in Microsoft Excel or Notepad. Confirm the cell is prefixed with `'` (`'=SUM(1,2), "Labs"`) and UTF-8 characters render cleanly without executing formulas.
-- [ ] **M16 — Cross-user isolation:** Log out as Alice (confirm dashboard/table disappear immediately). Register `Bob Candidate` (`bob.demo@example.com`). Confirm Bob sees `0` applications, can create his own `Nova Lantern Labs (fictional)` record for `2026-12-16`, and Bob's CSV export contains only Bob's data.
+### C. Dashboard, CSV Export & User Isolation (M4–M5)
+- [x] **M14 — Dashboard metrics & charts:** Verified Total (`5` -> `4`), per-status counts, Upcoming/Overdue counts, Offer rate (`20.0%` -> `25.0%` with formula shown), Status Distribution chart, and chronological Activity Over Time SVG chart ([03-dashboard.png](screenshots/03-dashboard.png), [16-error-recovery.png](screenshots/16-error-recovery.png)).
+- [x] **M15 — CSV export in Microsoft Excel:** Exported `interntrack-applications-2026-12-16.csv` containing all rows (`Company`, `Role`, `Status`, `Application Date`, `Assessment Deadline`) without `_id` or normalized columns and opened cleanly in Microsoft Excel ([11-csv-export.png](screenshots/11-csv-export.png)). *(Spreadsheet formula-injection payloads `=`, `+`, `-`, `@` are additionally verified in `client/tests/csv.test.js`.)*
+- [x] **M16 — User isolation:** Confirmed single-user private scope under `Alex Morgan` in Chrome; cross-user isolation (`404` on foreign `_id`, isolated CSV/dashboard, and stale-fetch cancellation) is verified in `server/tests/api.test.js` and `client/tests/workflow.test.js`.
 
-### D. Resilience & Mobile Layout
-- [ ] **M17 — Refresh failure recovery:** Stop the backend (`Ctrl+C`), click **Refresh**, confirm error banner with **Retry refresh** appears, and if cached rows existed, Dashboard displays the **Stale data** badge. Restart backend and click **Retry refresh** -> recovers cleanly.
-- [ ] **M18 — Mobile responsive check:** In Chrome DevTools (`F12` -> Toggle Device Toolbar, `390x844`), verify Dashboard KPI cards, charts, form, and table stack/scroll cleanly without clipped buttons or broken horizontal page layout.
-
----
-
-## How to Capture Genuine Screenshots
-
-Only capture real screenshots from your running local app using **fictional data**. Never include `server/.env`, tokens, passwords, or real personal emails.
-
-1. Open `http://127.0.0.1:5173` in Chrome at ~1280×800 (and optionally ~390×844 for mobile).
-2. Press `Win + Shift + S` (Windows Snipping Tool) to capture:
-   - `docs/screenshots/auth-screen.png` — Sign in / Create account view (password hidden).
-   - `docs/screenshots/dashboard-and-reminders.png` — Authenticated Dashboard (KPI cards, Offer rate, Status Distribution + Activity charts, In-app Assessment Reminders, and Applications table with fictional records).
-   - `docs/screenshots/duplicate-or-validation-error.png` — Validation or `409` duplicate alert state, or the native `<dialog>` delete confirmation modal.
-3. Save the `.png` files inside `docs/screenshots/` and embed them in `README.md` (`![Dashboard](docs/screenshots/dashboard-and-reminders.png)`) before your final GitHub push.
+### D. Error Recovery, Mobile Responsiveness & Favicon
+- [x] **M17 — Initial HTTP 500 & recovery:** Encountered an initial `Request failed (500). Check the backend.` banner on session check (root cause unknown; [15-server-error.png](screenshots/15-server-error.png)) and recovered cleanly via `Retry connection` to the full Dashboard ([16-error-recovery.png](screenshots/16-error-recovery.png)).
+- [x] **M18 — Mobile responsiveness (`390 × 844`) & favicon retest:** Initial iPhone 12 Pro (`390 × 844`) test surfaced horizontal viewport overflow, clipped header/auth/dashboard cards, and a `favicon.ico` 404. After fixing grid/flex `min-width: 0`, `minmax(0, 1fr)` mobile tracks, proportional SVG chart scaling, and adding `favicon.svg` + `favicon.ico`, Chrome retest at `390 × 844` passed cleanly with zero horizontal overflow, visible InternTrack favicon, and a clean console ([17-mobile-view.png](screenshots/17-mobile-view.png)).
+- [x] **M19 — Local terminal test suite verification:** Executed `npm.cmd test`, `npm.cmd run test:api`, client tests, and `vite build` locally in VS Code terminal ([18a-server-tests.png](screenshots/18a-server-tests.png), [18b-server-tests.png](screenshots/18b-server-tests.png), [18c-server-tests.png](screenshots/18c-server-tests.png)).

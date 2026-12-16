@@ -127,7 +127,26 @@ See [docs/TESTING.md](docs/TESTING.md) for verified test outputs, [docs/MANUAL_T
 
 ## Screenshots / demo
 
-Pending personal Chrome capture. Follow the screenshot instructions in [docs/MANUAL_TEST_CHECKLIST.md](docs/MANUAL_TEST_CHECKLIST.md) and save sanitized screenshots (fictional data only) under `docs/screenshots/`.
+All screenshots below show real local execution on Windows 11 with fictional accounts and companies only.
+
+### Authentication & Dashboard
+![Sign in screen](docs/screenshots/02-login.png)
+
+![Dashboard metrics and charts](docs/screenshots/03-dashboard.png)
+
+### Application Management, Validation & Delete Confirmation
+![Applications form, reminders, and list](docs/screenshots/04-applications.png)
+
+![Normalized duplicate prevention (409)](docs/screenshots/08-duplicate-validation.png)
+
+![Native modal delete confirmation](docs/screenshots/10-delete-confirmation.png)
+
+### CSV Export (Microsoft Excel) & Mobile Responsive View (390 × 844)
+![Exported CSV in Microsoft Excel](docs/screenshots/11-csv-export.png)
+
+![Mobile 390x844 iPhone 12 Pro responsive view](docs/screenshots/17-mobile-view.png)
+
+Additional verification evidence is indexed in [docs/screenshots/README.md](docs/screenshots/README.md), including [registration](docs/screenshots/01-register.png), [assessment reminders](docs/screenshots/05-reminders.png), [edit mode](docs/screenshots/06-edit-application.png), [status filtering](docs/screenshots/07-status-filter.png), [input validation](docs/screenshots/09-input-validation.png), [invalid login](docs/screenshots/13-invalid-login.png), [duplicate email](docs/screenshots/14-duplicate-email.png), [initial 500 error & recovery](docs/screenshots/15-server-error.png) ([recovered](docs/screenshots/16-error-recovery.png)), and [terminal test/build runs](docs/screenshots/18a-server-tests.png) ([API tests](docs/screenshots/18b-server-tests.png), [client tests & build](docs/screenshots/18c-server-tests.png)).
 
 ## AI development experience — Code0
 
@@ -147,8 +166,8 @@ See [docs/CODE0_LOG.md](docs/CODE0_LOG.md) for complete records and reflection.
 - No email verification, password reset flow, pagination, or server-side token revocation list on logout (JWT remains stateless until expiry, though cleared from the client's `HttpOnly` cookie on logout).
 - Reminders are in-app indicators computed against local calendar dates (`YYYY-MM-DD`); no email, push, or background OS notifications.
 - `STATUSES` is defined in `server/validation.js`, `client/src/App.jsx`, and `client/src/dashboard.js`.
-- Interactive Chrome walkthrough (`docs/MANUAL_TEST_CHECKLIST.md`) and real screenshots remain pending personal execution.
+- During personal Chrome verification, an initial transient HTTP `500` occurred on session check (root cause unknown) and recovered cleanly via `Retry connection` ([evidence](docs/screenshots/15-server-error.png)).
 
 ## Before making a public repository
 
-Verify `.env` and credentials are ignored (`git status --ignored`), complete the manual Chrome walkthrough and capture sanitized screenshots under `docs/screenshots/`, review all docs, and publish/submit the repository yourself.
+Verify `.env` and credentials are ignored (`git status --ignored`), review documentation and screenshots to ensure no secrets or personal data are exposed, and publish/submit the repository yourself.

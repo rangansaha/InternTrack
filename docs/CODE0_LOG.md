@@ -155,23 +155,7 @@ The prompts below are proposed activities, NOT completed usage. Review suggestio
   - **Accepted verification discipline:** Added explicit automated tests for every claim to prove the behavior empirically.
 - Final outcome and remaining issue: All C01–C04 Code0 activities complete and verified. Manual Chrome walkthrough and screenshots remain pending personal execution.
 - Evidence file (optional screenshot, sanitized diff or terminal log): `server/middleware/auth.js`, `server/routes/applications.js`, `server/tests/api.test.js`.
-- Commit hash (if committed): Recorded in M6 local checkpoint.
-
-## Complete this record for each task
-
-Copy this section 3–5 times and fill in after actual Code0 use. A verified decision to reject an incorrect suggestion is a valid outcome; do not force unnecessary changes.
-
-### Activity [C01–C04]
-- Timestamp and Code0 version:
-- Goal and files inspected:
-- Exact prompt entered:
-- Actual suggestion (short sanitized excerpt or summary):
-- What I independently checked and why:
-- Actual command/test result:
-- Changes accepted / rejected and reasoning:
-- Final outcome and remaining issue:
-- Evidence file (optional screenshot, sanitized diff or terminal log):
-- Commit hash (if committed):
+- Commit hash (if committed): `9462956` (updated on `master`).
 
 ## Reflection (completed after C01–C04)
 

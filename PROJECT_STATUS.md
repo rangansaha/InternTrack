@@ -4,66 +4,55 @@ This file is the shared source of truth across AI tools (Antigravity, Claude, Ch
 
 ## Session Summary
 
-- **Date and time:** 2026-12-16 04:30 IST
-- **AI tool used:** Antigravity (Gemini 4 Hydrogen (High)) — continuing from commit `9462956` on local branch `security/mongodb-driver-remediation`
-- **Current milestone:** Security Remediation (Mongoose 9 / MongoDB driver advisories resolved cleanly on dedicated branch)
+- **Date and time:** 2026-12-16 22:25 IST
+- **AI tool used:** Antigravity (Gemini 4 Hydrogen (High)) — final repository preparation on `master`
+- **Current milestone:** M6 Complete — Submission-ready local repository
 
 ## Environment & Prerequisites Observed
 
 - **OS:** Windows 11 x64
 - **VS Code:** `1.151.0` (`frigga.code0` `2.3.2`)
-- **Node.js:** `26.12.1` (`server/package.json` requires `>=22.12.0`; `mongoose@9.13.6` requires `>=20.19.0`)
+- **Node.js:** `26.12.1`
 - **npm:** `11.19.1`
 - **Git:** `2.56.1.windows.2`
 - **MongoDB:** MongoDB Community Server 9.0, Windows service `MongoDB` `Running`, `127.0.0.1:27017` open.
-- **Branch:** `security/mongodb-driver-remediation` (branched from `master` `9462956`, leaving `master` checkpoint untouched until merged by user). No remote configured; nothing pushed.
+- **Dependencies:** `server` uses `mongoose@9.13.6` (`mongodb@7.9.1`), `express@^5.1.0`, `bcryptjs@^3.0.3`, `jsonwebtoken@^9.0.3`, `dotenv@^16.6.1`; `client` uses `react@^19.1.0`, `react-dom@^19.1.0`, `vite@^7.0.0`, `@vitejs/plugin-react@^4.6.0`, `happy-dom@^21.0.4`.
+- **Git & Secrets Hygiene:** On `master`. `.gitignore` ignores `node_modules/`, `dist/`, `.env`, `.env.*` (except `.env.example`), `*.log`, `.DS_Store`, and `.vscode/`. No secrets or personal data in tracked files or screenshots. No remote configured; nothing pushed.
 
-## Completed Work (Security Remediation)
+## Completed Functionality (Milestones 1–6)
 
-- **Breaking-change review before upgrading:**
-  - Inspected Mongoose 9 migration guide and audited `server/` for callback-style `schema.pre(..., next)` hooks, `doValidate()`, update aggregation pipelines, and `findOneAndUpdate` options.
-  - Confirmed zero usage of callback `pre` hooks, `doValidate()`, or update pipelines.
-  - Caught Mongoose 9 deprecation warning for `{ new: true }` in `findOneAndUpdate()` (`server/routes/applications.js`) and updated it cleanly to `{ returnDocument: 'after', runValidators: true }`.
-- **Supported upgrade applied:**
-  - Upgraded `mongoose` from `8.24.15` (`mongodb@6.20.0`) to `9.13.6` (`mongodb@7.9.1`), updating `server/package.json` and `server/package-lock.json` without `npm audit fix --force`.
+- Full MERN application with registration/login/logout/session restoration (`HttpOnly` JWT cookies + double-submit `X-CSRF-Token` + rate limiting + per-user data isolation), full CRUD, server-side validation, status filtering, per-user normalized duplicate detection (`409` + partial unique index + concurrency protection + safe legacy preservation/migration), optional `assessmentDueDate` with timezone-safe in-app reminders, filter-independent Dashboard metrics & charts, Excel-compatible UTF-8 BOM CSV export with formula-injection protection, C03 request-race & stale-data resilience, Mongoose 9 security remediation (`0` audit vulnerabilities), and mobile responsive + favicon fixes.
 
-## Files Changed in This Session
+## Files Changed in Final Preparation
 
-- Updated `server/package.json` & `server/package-lock.json` (`mongoose: ^9.13.6`, `mongodb@7.9.1`)
-- Updated `server/routes/applications.js` (`returnDocument: 'after'`)
-- Updated `README.md`
-- Updated `docs/TESTING.md`
+- Updated `.gitignore` (added `.vscode/`)
+- Included `client/public/favicon.svg`, `client/public/favicon.ico`, `client/index.html`, `client/src/styles.css` (mobile responsive & favicon fixes)
+- Included 19 verified screenshots in `docs/screenshots/` (`01-register.png`–`18c-server-tests.png`) and updated `docs/screenshots/README.md`
+- Updated `README.md` (embedded 7 key screenshots + linked remaining evidence)
+- Updated `docs/MANUAL_TEST_CHECKLIST.md` (recorded confirmed personal Chrome test results)
+- Updated `docs/TESTING.md` (documented mobile bug/fix/retest, favicon fix, expected `/api/auth/me` `401`, initial HTTP `500` recovery, and latest test/audit counts)
+- Finalized `docs/CODE0_LOG.md` (all 4 genuine Code0 activities `C01`–`C04` + reflection)
 - Updated `PROJECT_STATUS.md`
 
-## Commands Executed & Actual Test Results
+## Verification Summary
 
-- **Automated agent verification (Antigravity on `security/mongodb-driver-remediation`):**
-  1. `cd server; npm.cmd test` -> **15 passed, 0 failed** (`tests/validation.test.js`, 128.7ms)
-  2. `cd server; npm.cmd run test:api` -> **13 passed, 0 failed** (`tests/api.test.js`, 2361.2ms, zero Mongoose deprecation warnings)
-  3. `cd client; npm.cmd test` -> **18 passed, 0 failed** (`tests/api.test.js` 5, `tests/csv.test.js` 4, `tests/dashboard.test.js` 2, `tests/reminders.test.js` 3, `tests/workflow.test.js` 4; 2836.5ms)
-  4. `cd client; npm.cmd run build` -> **Build succeeded** (`vite v7.3.8`, 35 modules, 878ms)
-  5. `cd server; npm.cmd audit` -> **0 vulnerabilities** (`found 0 vulnerabilities`)
-  6. `cd client; npm.cmd audit` -> **0 vulnerabilities** (`found 0 vulnerabilities`)
-- **Total automated tests passed:** **46 / 46**.
+- **Automated agent verification (Antigravity):**
+  1. `cd server; npm.cmd test`: **15 passed, 0 failed**.
+  2. `cd server; npm.cmd run test:api`: **13 passed, 0 failed**.
+  3. `cd client; npm.cmd test`: **18 passed, 0 failed** (46 / 46 total automated tests).
+  4. `cd client; npm.cmd run build`: **Succeeded** (`vite v7.3.8`, 35 modules).
+  5. `cd server; npm.cmd audit` & `cd client; npm.cmd audit`: **0 vulnerabilities** in both.
 - **Personal verification (Rangan Saha):**
-  - Code0 `C01`–`C04` completed in earlier sessions.
-  - Chrome walkthrough (`docs/MANUAL_TEST_CHECKLIST.md`) and screenshots (`docs/screenshots/`) remain pending personal execution.
+  1. Completed all 4 Code0 `2.3.2` activities (`C01`–`C04`) in VS Code `1.151.0`.
+  2. Completed personal Chrome walkthrough on desktop & iPhone 12 Pro (`390 × 844`), Excel CSV inspection, and local terminal test verification (`docs/screenshots/01-register.png`–`18c-server-tests.png`).
+  3. Observed an initial transient HTTP `500` on session check (root cause unknown; `15-server-error.png`) which recovered cleanly via `Retry connection` (`16-error-recovery.png`).
+  4. Verified mobile overflow & favicon fixes cleanly at `390 × 844` (`17-mobile-view.png`).
 
-## Known Bugs and Limitations
+## Known Limitations
 
-- In-memory rate limiter resets on server restart; stateless JWT cookie logout without server-side token revocation list; no email verification, password reset, or pagination; in-app-only reminders.
-- `security/mongodb-driver-remediation` is a separate local branch ahead of `master` (`9462956`) ready for user review and fast-forward merge when desired.
+- In-memory rate limiter resets on server restart; stateless JWT cookie logout without server-side token blocklist; no email verification, password reset, or pagination; in-app-only reminders; `STATUSES` defined in `server/validation.js`, `client/src/App.jsx`, and `client/src/dashboard.js`.
 
-## Code0 Activities Completed
+## Remaining Candidate Actions
 
-- **4 of 3–5 completed (preserved):** `C01`–`C04` + Reflection in `docs/CODE0_LOG.md`.
-
-## Remaining Tasks (Candidate Manual Actions)
-
-1. Review `git diff master..security/mongodb-driver-remediation` and optionally merge into `master`.
-2. Run `docs/MANUAL_TEST_CHECKLIST.md` in Chrome and capture sanitized screenshots under `docs/screenshots/`.
-3. Publish to GitHub and submit the assessment yourself.
-
-## Exact Next Action
-
-Review the remediation branch (`git log --oneline` / `git diff master`), merge into `master` if satisfied (`git checkout master; git merge security/mongodb-driver-remediation`), and run your manual Chrome walkthrough & screenshot capture from `docs/MANUAL_TEST_CHECKLIST.md`.
+1. Review the final `master` commit locally (`git show --stat HEAD`).
+2. Create your public GitHub repository, push `master`, and submit your assessment link yourself before the deadline.

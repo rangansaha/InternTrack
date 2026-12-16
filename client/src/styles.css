@@ -49,6 +49,7 @@ select:focus-visible,
 }
 
 .shell {
+  width: 100%;
   max-width: 1160px;
   margin: auto;
   padding: 48px 24px;
@@ -62,6 +63,10 @@ select:focus-visible,
   margin-bottom: 32px;
 }
 
+.hero > div {
+  min-width: 0;
+}
+
 .eyebrow {
   font-size: 0.74rem;
   font-weight: 700;
@@ -71,10 +76,11 @@ select:focus-visible,
 }
 
 h1 {
-  font-size: clamp(2.2rem, 5vw, 3.6rem);
+  font-size: clamp(2rem, 5vw, 3.6rem);
   letter-spacing: -0.06em;
   line-height: 1.1;
   margin: 8px 0;
+  overflow-wrap: break-word;
 }
 
 h1 span {
@@ -93,6 +99,7 @@ h1 span {
   padding: 7px 12px;
   color: #536176;
   white-space: nowrap;
+  max-width: 100%;
 }
 
 .hero-actions {
@@ -101,6 +108,8 @@ h1 span {
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .user-nav {
@@ -108,6 +117,8 @@ h1 span {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .user-pill {
@@ -117,9 +128,12 @@ h1 span {
   border-radius: 20px;
   padding: 6px 12px;
   color: #334155;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .auth-shell {
+  width: 100%;
   max-width: 460px;
   margin: 12px auto 0;
 }
@@ -130,13 +144,14 @@ h1 span {
 
 .auth-tabs {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 18px;
 }
 
 .auth-tab {
   margin-top: 0;
+  padding: 10px 10px;
 }
 
 .auth-tab.active {
@@ -148,10 +163,13 @@ h1 span {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .password-row input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .field-hint {
@@ -217,6 +235,7 @@ h1 span {
   display: grid;
   gap: 3px;
   align-content: start;
+  min-width: 0;
 }
 
 .kpi-highlight {
@@ -234,6 +253,7 @@ h1 span {
   color: #536176;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+  overflow-wrap: break-word;
 }
 
 .kpi-value {
@@ -245,6 +265,7 @@ h1 span {
 .kpi-note {
   font-size: 0.75rem;
   color: #5c6a7b;
+  overflow-wrap: break-word;
 }
 
 .charts-grid {
@@ -259,6 +280,7 @@ h1 span {
   border: 1px solid #e2e8f0;
   border-radius: 10px;
   background: #fcfdff;
+  min-width: 0;
 }
 
 .chart-title {
@@ -317,14 +339,15 @@ h1 span {
 
 .svg-chart-wrap {
   width: 100%;
-  overflow-x: auto;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .activity-svg {
   display: block;
   width: 100%;
+  max-width: 100%;
   height: auto;
-  min-width: 260px;
 }
 
 .layout {
@@ -340,6 +363,8 @@ h1 span {
   border-radius: 14px;
   padding: 24px;
   box-shadow: 0 4px 16px #1f365008;
+  min-width: 0;
+  max-width: 100%;
 }
 
 h2 {
@@ -372,6 +397,7 @@ label {
 input,
 select {
   width: 100%;
+  max-width: 100%;
   min-width: 0;
   padding: 10px 12px;
   border: 1px solid #cbd5e1;
@@ -384,10 +410,13 @@ select {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .date-input-row input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .form-actions {
@@ -460,12 +489,16 @@ select {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .filter-group {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .filter-label {
@@ -477,7 +510,8 @@ select {
 
 .filter-group select {
   width: auto;
-  min-width: 140px;
+  min-width: 120px;
+  max-width: 100%;
   padding: 8px 10px;
   font-size: 0.88rem;
 }
@@ -495,7 +529,11 @@ select {
 }
 
 .table-wrap {
-  overflow: auto;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: visible;
+  -webkit-overflow-scrolling: touch;
   border-radius: 8px;
 }
 
@@ -709,26 +747,69 @@ footer {
 
 @media (max-width: 760px) {
   .shell {
-    padding: 25px 14px;
+    padding: 20px 14px;
   }
 
   .hero {
     flex-direction: column;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+
+  .hero-actions {
+    width: 100%;
+    justify-content: flex-start;
   }
 
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 
   .charts-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .kpi-wide {
-    grid-column: span 1;
+    grid-column: 1 / -1;
+  }
+
+  .list-toolbar {
+    width: 100%;
+  }
+
+  .filter-group {
+    flex: 1 1 150px;
+  }
+
+  .filter-group select {
+    flex: 1 1 auto;
+    min-width: 0;
   }
 
   .panel {
-    padding: 18px;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 360px) {
+  .shell {
+    padding: 16px 12px;
+  }
+
+  .panel {
+    padding: 14px;
+  }
+
+  .kpi-label {
+    font-size: 0.7rem;
+  }
+
+  .chart-card {
+    padding: 12px;
   }
 }
